@@ -45,7 +45,7 @@ drive-arch = "drive_archaeologist.cli:main"
 rinex-qc = "pogf_geodetic_suite.qc.rinex_qc:main"
 # Preflight: which days can be processed at all, run BEFORE staging a campaign.
 rinex-completeness = "pogf_geodetic_suite.qc.completeness:main"
-# Raw Trimble/Leica to daily RINEX 2, dates checked against the ephemerides.
+# Raw Trimble/Leica to daily RINEX 2 (or 3, --rinex3), dates checked against the ephemerides.
 rinex-convert = "pogf_geodetic_suite.conversion.raw_to_rinex:main"
 # The chain RUNX_v2.py drives: network filter -> XYZ -> ENU -> PLOT files.
 crd-to-plots = "pogf_geodetic_suite.timeseries.cli:main"

@@ -3,6 +3,9 @@
 **Status, 2026-11-30:**
 - **Step 1 is built:** the command-line tool, `rinex-convert`
   (`pogf_geodetic_suite.conversion.raw_to_rinex`).
+- **RINEX 3 output is built too** (`rinex-convert --rinex3`, 2026-12-01), for
+  runs that need RINEX 3. **It isn't for production yet:** its L2 labels are
+  unconfirmed (*RINEX 3 output* below). RINEX 2 stays the default.
 - **Not built:** the console page and the holding and acceptance step.
 **Scope:**
 - **Continuous stations first.** These are section 4.4 of the BSW 5.2 work
@@ -196,8 +199,10 @@ with the Windows scripts.
    - **RINEX 2 (recommended).** teqc writes only RINEX 2. It is what the 5.2
      runs and the archive use, and what `stage_year_obs.py --rinex2` already
      stages.
-   - **RINEX 3.** gfzrnx needs a commercial licence for operational use.
-     RTKLIB's `convbin` is BSD-licensed but untested here.
+   - **RINEX 3, only where a run needs it: built 2026-12-01.** teqc can't write
+     RINEX 3, so `--rinex3` converts each checked RINEX 2 day with gfzrnx. The
+     maintainer set aside gfzrnx's licence question for this use. See *RINEX 3
+     output* below.
 4. **Where accepted files go, and the system of record.**
    - The file server is the system of record. gps3 must not write to it, and
      `/srv/gnss-archive` is never edited.
@@ -209,12 +214,65 @@ with the Windows scripts.
 
 ## Before building
 
-- **The cheap stage 1 checks** (`automation_stages.md` task 8): are
-  `campv5.exe`/`campv6.exe` builds of the Python we hold, and what are
-  `splname.exe` and `compress.exe`?
+- **The cheap stage 1 check** (`automation_stages.md` task 8): are
+  `campv5.exe`/`campv6.exe` builds of the Python we hold? `splname.exe` and
+  `compress.exe` were identified on 2026-12-01: they're Windows helpers from
+  Hatanaka's compression package, and the Linux path doesn't need them.
 - **Test against a sample.** Run the CLI on a sample of continuous stations'
   raw files in the archive, against the RINEX the team made from the same days.
   The checks should hold the faulty days and pass the rest.
+
+## RINEX 3 output
+
+`rinex-convert --rinex3` writes `SSSS00PHL_R_YYYYDDD0000_01D_30S_MO.crx.gz` (or
+`_GO` for GPS only) in place of the RINEX 2 day. The RINEX 2 day is made and
+checked first, exactly as above. Then:
+
+1. **gfzrnx converts it** (`-vosc 3 -sei in`). `-sei in` names a day that starts
+   after midnight as the whole day; without it a PIVS day starting at 08:44 was
+   named `..._20111990844_16H_...`, which `stage_year_obs.py` (`_01D_`) skips.
+2. **The labels gfzrnx leaves incomplete are completed.** gfzrnx writes RINEX
+   3.01 with `L1 L2 S1 S2` and no tracking attribute, because RINEX 2 doesn't say
+   which signal was tracked. Bernese 5.4's `OBSERV.SEL` selects GPS phase only
+   as `L1W L1C L1X` and `L2W L2C ...`, so those files would very likely have no
+   usable phase. teqc, as rinex-convert runs it, puts the C/A-code block in
+   `L1`/`S1` and the P2-code block in `L2`/`S2` (its `-L2C_L2` default), so they
+   become `L1C`/`S1C` and `L2W`/`S2W`. For GLONASS, `L2P`/`S2P` is the same
+   reading, though teqc documents its default for GPS only. gfzrnx's placeholder
+   `SYS / PHASE SHIFT` line, which its own check rejects, becomes one line per
+   phase type with the correction blank ("not known").
+3. **Only GPS and GLONASS are kept.** Other systems have no known attribute and
+   are left out, with a count in the day's log line. The 2011 PIVS day had 948
+   satellite-epochs of E52, a Galileo test satellite.
+4. **Every value is checked.** Both files are parsed here, not by gfzrnx. Each
+   satellite in each epoch must carry the same value, loss-of-lock flag and
+   signal strength under the mapped type, and the RINEX 3 file must hold nothing
+   more. Then `gfzrnx -chk` must report no error. A day that fails is held.
+
+A RINEX 3 day is never replaced, whatever sampling, systems or country code its
+name carries.
+A RINEX 2 file of the same date is a different product and doesn't block it.
+
+**Tested 2026-12-01 on the four sample days.** All converted, and every value
+matched: APAR 2021 DOY 055 has 2,788 epochs and 185,160 values in both files.
+The compressed files decompress to the same values.
+
+**Open before production use: the L2 labels.** The value check proves the
+numbers carried over. It can't prove the labels, and the labels decide which
+biases Bernese applies:
+- **GPS `L2` without `P2`.** On APAR (Leica GRX1200PRO, 2020-21) and ISAB
+  (Trimble NetRS, 2016), 56-65% of GPS satellite-epochs have `L2` and `C2` (L2C
+  code) but no `P2`. That's about the share of satellites that broadcast L2C.
+  That phase may come from L2C tracking (`L2X`/`L2L`), not `L2W`. PIVS (NetR9,
+  2011) always has `P2`.
+- **`C2`** gets gfzrnx's label, `C2C`. RINEX 3 labels L2C code S, L or X.
+  Bernese prefers `C2W`, which those satellite-epochs lack.
+- **GLONASS `L2P`/`S2P`** is an inference from teqc's GPS documentation.
+
+**Next test:** import one APAR day through Bernese 5.4's RXOBV3 as RINEX 2 and
+as RINEX 3, in a scratch campaign, and compare the observation files. If they
+match, the labels are equivalent for Bernese. If not, the difference shows
+which label to change.
 
 ## Tests
 
@@ -222,7 +280,8 @@ The raw files are real station data and stay out of this public repository:
 - **Checks and file naming** are tested on synthetic RINEX text, as the header
   validator's tests are.
 - **Conversion itself** is tested end to end, in
-  `tests/test_raw_to_rinex.py`, on the four raw files named there. Those tests
+  `tests/test_raw_to_rinex.py` and `tests/test_rinex3.py`, on the four raw files
+  named there. Those tests
   run when `POGF_RAW_SAMPLES` names a folder holding the files (copies, on
   gps3) and are skipped elsewhere.
 

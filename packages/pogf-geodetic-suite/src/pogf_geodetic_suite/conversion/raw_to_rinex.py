@@ -37,6 +37,9 @@ TWO FAULTS OF THE 5.2 SCRIPTS THAT THIS REMOVES
 A day is HELD, not written, when the evidence conflicts or a step fails. Each
 day, written or held, gets one line in ``conversions.jsonl`` in the output
 folder, with the raw files' sha256, the commands and the reasons.
+
+``--rinex3`` writes RINEX 3 instead, converted by gfzrnx from the checked RINEX
+2 day and checked again value by value. See ``rinex3``.
 """
 
 from __future__ import annotations
@@ -53,6 +56,8 @@ import sys
 from collections import Counter
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+
+from pogf_geodetic_suite.conversion import rinex3
 
 GPS_EPOCH = dt.date(1980, 1, 6)
 
@@ -113,6 +118,7 @@ class Tools:
     teqc: str
     runpkr00: str | None = None
     rnx2crx: str | None = None
+    gfzrnx: str | None = None  # only for --rinex3
 
 
 @dataclass
@@ -145,6 +151,8 @@ class DayResult:
     converted_at: str
     output_sha256: str | None = None
     tool_versions: dict[str, str] = field(default_factory=dict)
+    rinex_version: int = 2
+    rinex3_command: list[str] | None = None  # gfzrnx, for a RINEX 3 day
 
 
 # --------------------------------------------------------------------------
@@ -292,7 +300,7 @@ def find_tool(name: str, *, required: bool = True) -> str | None:
 
 
 def tool_versions(tools: Tools) -> dict[str, str]:
-    """teqc's and runpkr00's own version lines, for the log."""
+    """teqc's, runpkr00's and gfzrnx's own version lines, for the log."""
     versions = {}
     r = subprocess.run([tools.teqc, "+version"], capture_output=True, text=True, errors="replace")
     m = re.search(r"version:\s*(.+)", r.stdout + r.stderr)
@@ -301,6 +309,8 @@ def tool_versions(tools: Tools) -> dict[str, str]:
         r = subprocess.run([tools.runpkr00], capture_output=True, text=True, errors="replace")
         m = re.search(r"Version\s+([^\n]+)", r.stdout + r.stderr)
         versions["runpkr00"] = m[1].strip() if m else "unknown"
+    if tools.gfzrnx:
+        versions["gfzrnx"] = rinex3.gfzrnx_version(tools.gfzrnx)
     return versions
 
 
@@ -503,19 +513,38 @@ def _store(rinex: Path, out_dir: Path, tools: Tools, compress: bool) -> tuple[Pa
     replaced: a rerun over only some of a day's raw files would otherwise put a
     short day over a whole one, the 5.2 scripts' fault this tool exists to remove.
     """
-    day = daily_file_date(rinex.name)
-    assert day is not None
+    rx3 = rinex3.RX3_NAME.match(rinex.name)
+    if rx3:
+        day = dt.datetime.strptime(rx3[2] + rx3[3], "%Y%j").date()
+        name = rinex.name if not compress else rinex.name[:-4] + ".crx.gz"
+    else:
+        day = daily_file_date(rinex.name)
+        assert day is not None
+        name = rinex.name if not compress else rinex.name[:-1] + "d.gz"
     dest_dir = out_dir / str(day.year)
-    name = rinex.name if not compress else rinex.name[:-1] + "d.gz"
     dest = dest_dir / name
     # The day in any of its forms counts: a --plain run beside a compressed one
     # (or the reverse) would otherwise write a second, possibly short, copy.
-    for form in (rinex.name, rinex.name + ".gz", rinex.name[:-1] + "d", rinex.name[:-1] + "d.gz"):
-        existing = dest_dir / form
-        if existing.exists():
-            return existing, (
-                f"{existing} already exists and was not replaced; remove it to write the day"
-            )
+    # A RINEX 3 day counts whatever its sampling, systems, monument/receiver
+    # numbers or country code in the name (SSSS.._R_YYYYDDD0000_01D_ is the day);
+    # a RINEX 2 day of the same date is a different product and doesn't.
+    if rx3:
+        same_day = re.compile(
+            re.escape(rinex.name[:4])
+            + r"[A-Z0-9]{2}[A-Z]{3}_R_"
+            + re.escape(rinex.name[12:28])
+            + r".*\.(rnx|crx)(\.gz)?$"
+        )
+        found = sorted(dest_dir.iterdir()) if dest_dir.is_dir() else []
+        taken = [p for p in found if same_day.match(p.name)]
+    else:
+        n = rinex.name
+        taken = [dest_dir / f for f in (n, n + ".gz", n[:-1] + "d", n[:-1] + "d.gz")]
+        taken = [p for p in taken if p.exists()]
+    if taken:
+        return taken[0], (
+            f"{taken[0]} already exists and was not replaced; remove it to write the day"
+        )
     dest_dir.mkdir(parents=True, exist_ok=True)
     if not compress:
         shutil.copy2(rinex, dest)
@@ -544,8 +573,15 @@ def convert(
     *,
     week: int | None = None,
     compress: bool = True,
+    rinex3_out: bool = False,
+    country: str = "PHL",
 ) -> list[DayResult]:
-    """Convert one station's raw files to daily RINEX in ``out_dir``. See the module doc."""
+    """Convert one station's raw files to daily RINEX in ``out_dir``. See the module doc.
+
+    With ``rinex3_out``, each checked RINEX 2 day is converted to RINEX 3 by
+    gfzrnx and only the RINEX 3 file is written (``rinex3.to_rinex3``).
+    ``country`` is the ISO code in the RINEX 3 file name.
+    """
     station = station.upper()
     if not re.fullmatch(r"[A-Z0-9]{4}", station):
         raise ConversionError(f"station must be 4 letters or digits, got {station!r}")
@@ -555,6 +591,10 @@ def convert(
         raise ConversionError(f"operator must be initials (letters or digits), got {operator!r}")
     if compress and tools.rnx2crx is None:
         raise ConversionError("RNX2CRX not found; pass --plain to write uncompressed RINEX")
+    if rinex3_out and tools.gfzrnx is None:
+        raise ConversionError("gfzrnx not found; set GFZRNX_BIN, or leave out --rinex3")
+    if rinex3_out and not re.fullmatch(r"[A-Z]{3}", country):
+        raise ConversionError(f"country must be a 3-letter ISO code, got {country!r}")
     # The log and the held-day records name raw files by name, so two with one
     # name (a Leica name reused in another folder, or one file given twice)
     # would be indistinguishable, and one sha256 would be lost.
@@ -604,6 +644,7 @@ def convert(
         output: Path | None,
         reasons: list[str],
         cmd: list[str] | None,
+        rx3_cmd: list[str] | None = None,
     ) -> None:
         record(
             DayResult(
@@ -621,6 +662,8 @@ def convert(
                 converted_at=now,
                 output_sha256=sha256(output) if output else None,
                 tool_versions=versions,
+                rinex_version=3 if rinex3_out else 2,
+                rinex3_command=rx3_cmd,
             )
         )
 
@@ -647,6 +690,7 @@ def convert(
                     operator=operator,
                     converted_at=now,
                     tool_versions=versions,
+                    rinex_version=3 if rinex3_out else 2,
                 )
             )
 
@@ -677,9 +721,18 @@ def convert(
         if rinex is None:
             result(day, holders, "held", epochs, None, reasons, cmd)
             continue
+        rx3_cmd, rx3_notes = None, []
+        if rinex3_out:
+            assert tools.gfzrnx is not None
+            rx3 = rinex3.to_rinex3(rinex, day_work, tools.gfzrnx, country=country)
+            rx3_cmd, rx3_notes = rx3.command, rx3.notes
+            if rx3.path is None:
+                result(day, holders, "held", epochs, None, rx3.held + rx3_notes, cmd, rx3_cmd)
+                continue
+            rinex = rx3.path
         dest, not_stored = _store(rinex, out_dir, tools, compress)
         if not_stored:
-            result(day, holders, "held", epochs, None, [not_stored], cmd)
+            result(day, holders, "held", epochs, None, [not_stored, *rx3_notes], cmd, rx3_cmd)
             continue
         notes = [
             f"{r.path.name}: re-dated from GPS week "
@@ -691,7 +744,7 @@ def convert(
         if any(not r.ephemeris_dates for r in holders):
             notes.append("no ephemerides in a raw file: dated by teqc and the file name only")
         status = "corrected" if any(r.corrected_from is not None for r in holders) else "ok"
-        result(day, holders, status, epochs, dest, notes, cmd)
+        result(day, holders, status, epochs, dest, notes + rx3_notes, cmd, rx3_cmd)
 
     return results
 
@@ -700,7 +753,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="rinex-convert",
         description="Convert one continuous station's Trimble or Leica raw files to "
-        "daily RINEX 2, checking every day's date against the ephemerides.",
+        "daily RINEX 2 (or RINEX 3 with --rinex3), checking every day's date against "
+        "the ephemerides.",
     )
     ap.add_argument("station", help="4-character station code, e.g. APAR")
     ap.add_argument("raw", nargs="+", type=Path, help="raw files (.T0x, .dat, .tgd, .mNN)")
@@ -718,7 +772,20 @@ def main(argv: list[str] | None = None) -> int:
         type=int,
         help="GPS week to start teqc with (checked, and corrected if the ephemerides disagree)",
     )
-    ap.add_argument("--plain", action="store_true", help="write .YYo, not .YYd.gz")
+    ap.add_argument(
+        "--plain",
+        action="store_true",
+        help="write uncompressed (.YYo or .rnx, not .YYd.gz/.crx.gz)",
+    )
+    ap.add_argument(
+        "--rinex3",
+        action="store_true",
+        help="write RINEX 3 (gfzrnx, from the checked RINEX 2 day) instead of RINEX 2; "
+        "not for production yet: its L2 labels are unconfirmed (see rinex3.py)",
+    )
+    ap.add_argument(
+        "--country", default="PHL", help="ISO country code for RINEX 3 file names (default PHL)"
+    )
     ap.add_argument("--work", type=Path, help="scratch folder (default: a new one under --out)")
     args = ap.parse_args(argv)
 
@@ -733,6 +800,7 @@ def main(argv: list[str] | None = None) -> int:
             teqc=find_tool("teqc"),
             runpkr00=find_tool("runpkr00", required=False),
             rnx2crx=find_tool("RNX2CRX", required=False) or find_tool("rnx2crx", required=False),
+            gfzrnx=rinex3.find_gfzrnx() if args.rinex3 else None,
         )
         results = convert(
             args.raw,
@@ -743,6 +811,8 @@ def main(argv: list[str] | None = None) -> int:
             tools,
             week=args.week,
             compress=not args.plain,
+            rinex3_out=args.rinex3,
+            country=args.country.upper(),
         )
     except (ConversionError, OSError) as e:
         # OSError too: a traceback exits 1, which this command uses for
