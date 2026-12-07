@@ -32,7 +32,28 @@ TWO FAULTS OF THE 5.2 SCRIPTS THAT THIS REMOVES
    used: run in 2026 on old data it appears on every Trimble file.
 
    The date in the raw file's name is a second, independent check. A
-   1024-week error moves the day of year by about 228 days, so it cannot pass.
+   1024-week error by teqc moves the day of year by about 228 days, so it
+   cannot pass.
+
+3. A receiver past a GPS week rollover. An old receiver whose firmware wraps
+   the 10-bit week dates everything 1024 weeks (19.6 years) early: the
+   observations, the ephemerides, and the file names and timestamps it writes.
+   The checks above all agree with each other and are all wrong. MSBT's
+   Trimble 5700 wrote 2017-18 data as 1998 (found 2026-12-08). Nothing in the
+   file can tell such a day from a real one, so any day whose date 1024 weeks
+   later has also passed is held unless ``--year`` says which year the data is
+   from. With ``--year``, a day that is 1024 or 2048 weeks short of that year
+   is re-dated by that many weeks and checked again.
+
+TWO MORE CHECKS ON EACH WRITTEN DAY
+
+- A "day" with fewer than ``MIN_DAY_EPOCHS`` epochs is held. teqc puts a file's
+  last epoch at 00:00:00 into a day of its own, and that is not a day.
+- With ``--sta``, the day's receiver and antenna (with radome) must match the
+  STA file's entry for the station and date, the check Bernese's RINEX import
+  makes. A mismatch holds the day. ``--antenna-from-sta`` writes the STA's
+  antenna instead, for a receiver whose configured antenna is known wrong; the
+  raw file's value is kept in the day's record.
 
 A day is HELD, not written, when the evidence conflicts or a step fails. Each
 day, written or held, gets one line in ``conversions.jsonl`` in the output
@@ -60,6 +81,9 @@ from pathlib import Path
 from pogf_geodetic_suite.conversion import rinex3
 
 GPS_EPOCH = dt.date(1980, 1, 6)
+ROLLOVER = dt.timedelta(weeks=1024)
+# Fewer epochs than this is not a day (5 minutes at 30 s); see the module doc.
+MIN_DAY_EPOCHS = 10
 
 # The options the 5.2 scripts pass (continuous_v6.py), less -O.r, which is the
 # operator. +C2 keeps C2 for Bernese; -O.pe 0 0 0 is the continuous-station
@@ -130,8 +154,13 @@ class RawFile:
     source: Path | None = None  # what teqc reads (.tgd/.dat for Trimble)
     week: int | None = None  # -week passed to teqc, if any
     corrected_from: int | None = None  # the week first used, when corrected
+    corrected_by: str = ""  # "ephemerides" | "rollover", when corrected
     ephemeris_dates: dict[str, int] = field(default_factory=dict)
     days: dict[dt.date, set[str]] = field(default_factory=dict)  # date -> epochs
+    equipment: tuple[str, str] = ("", "")  # (receiver, antenna) teqc wrote from the raw file
+    # After a rollover re-dating, the receiver named the file with the early date
+    # too, so the name is checked that many weeks back.
+    name_shift: dt.timedelta = dt.timedelta(0)
     problems: list[str] = field(default_factory=list)
 
 
@@ -254,6 +283,109 @@ def name_supports(day: dt.date, nd: NameDate | None) -> bool | None:
         if abs((day - (start + dt.timedelta(days=nd.doy - 1))).days) <= 1:
             return True
     return False
+
+
+def rollover_ambiguous(day: dt.date, today: dt.date) -> bool:
+    """True when ``day`` could be a later day dated 1024 weeks early: that day has passed too."""
+    return day + ROLLOVER <= today
+
+
+def year_problem(day: dt.date, expect_year: int | None, today: dt.date) -> str | None:
+    """Why ``day`` can't be trusted on its year alone; None when it can."""
+    if expect_year is None:
+        if rollover_ambiguous(day, today):
+            return (
+                f"observations dated {day}, and {day + ROLLOVER}, 1024 GPS weeks later, "
+                "has also passed: a receiver past a week rollover can't be ruled out. "
+                "Pass --year with the year the data is from"
+            )
+        return None
+    if abs(day.year - expect_year) > 1:
+        return f"observations dated {day}, but --year says {expect_year}"
+    return None
+
+
+def rollover_week(days: list[dt.date], expect_year: int) -> tuple[int, dt.timedelta] | None:
+    """(GPS week to re-date to, the shift) when the days are 1024 or 2048 weeks
+    short of ``expect_year``; None when they aren't."""
+    if not days:
+        return None
+    first = min(days)
+    for k in (1, 2):
+        later = first + k * ROLLOVER
+        if abs(later.year - expect_year) <= 1:
+            return gps_week(later), k * ROLLOVER
+    return None
+
+
+@dataclass(frozen=True)
+class StaEntry:
+    start: dt.datetime
+    end: dt.datetime
+    receiver: str  # 20 characters, as RINEX writes it
+    antenna: str  # antenna and radome, 20 characters
+
+
+def _sta_time(text: str) -> dt.datetime | None:
+    text = text.strip()
+    if not text:
+        return None
+    try:
+        return dt.datetime.strptime(text, "%Y %m %d %H %M %S")
+    except ValueError:
+        return None
+
+
+def read_sta_equipment(text: str, station: str) -> list[StaEntry]:
+    """The station's TYPE 002 rows of a Bernese STA file (fixed columns, as Bernese reads them)."""
+    entries = []
+    in_002 = False
+    for line in text.splitlines():
+        if line.startswith("TYPE 002"):
+            in_002 = True
+            continue
+        if line.startswith("TYPE 003"):
+            break
+        if not in_002 or len(line) < 141 or line[:16].split()[:1] != [station]:
+            continue
+        start, end = _sta_time(line[27:46]), _sta_time(line[48:67])
+        if start is None or end is None:
+            continue
+        entries.append(StaEntry(start, end, line[69:89].rstrip(), line[121:141].rstrip()))
+    return entries
+
+
+def sta_entry_for(day: dt.date, entries: list[StaEntry]) -> StaEntry | None:
+    """The entry covering all of ``day``, or None (no entry, or a change during the day)."""
+    start = dt.datetime.combine(day, dt.time())
+    end = start + dt.timedelta(days=1) - dt.timedelta(seconds=1)
+    for e in entries:
+        if e.start <= start and end <= e.end:
+            return e
+    return None
+
+
+def header_equipment(rinex_text: str) -> tuple[str, str]:
+    """(receiver type, antenna type with radome) from a RINEX 2 header."""
+    rec = ant = ""
+    for line in rinex_text.splitlines():
+        label = line[60:].strip()
+        if label == "REC # / TYPE / VERS":
+            rec = line[20:40].rstrip()
+        elif label == "ANT # / TYPE":
+            ant = line[20:40].rstrip()
+        elif label == "END OF HEADER":
+            break
+    return rec, ant
+
+
+def _same_antenna(a: str, b: str) -> bool:
+    """Equal as antenna type plus radome; a blank radome reads as NONE."""
+
+    def norm(s: str) -> tuple[str, str]:
+        return s[:16].strip(), (s[16:20].strip() or "NONE")
+
+    return norm(a) == norm(b)
 
 
 def correction_week(ephem: Counter[dt.date]) -> int | None:
@@ -393,9 +525,11 @@ def _survey(raw: RawFile, station: str, work: Path, tools: Tools) -> None:
         if day is None:
             continue
         # A header-only file is not a day: it has no epochs to join or count.
-        epochs = obs_epochs(f.read_text(errors="replace"))
+        text = f.read_text(errors="replace")
+        epochs = obs_epochs(text)
         if epochs:
             raw.days[day] = epochs
+            raw.equipment = header_equipment(text)
     nav = work / "survey_nav.n"
     _run([tools.teqc, *_format_args(raw.kind), *week, "+nav", str(nav), str(raw.source)], cwd=work)
     ephem = ephemeris_dates(nav.read_text(errors="replace")) if nav.exists() else Counter()
@@ -406,18 +540,21 @@ def _ephem(raw: RawFile) -> Counter[dt.date]:
     return Counter({dt.date.fromisoformat(k): v for k, v in raw.ephemeris_dates.items()})
 
 
-def _days_confirmed(raw: RawFile) -> list[str]:
+def _days_confirmed(raw: RawFile, expect_year: int | None, today: dt.date) -> list[str]:
     """Reasons any of the raw file's days is not confirmed; empty when all are."""
     ephem = _ephem(raw)
     reasons = []
     if not raw.days:
         reasons.append("teqc wrote no observations from this file")
     for day in sorted(raw.days):
+        why = year_problem(day, expect_year, today)
+        if why:
+            reasons.append(why)
         if ephem and not ephemerides_support(day, ephem):
             reasons.append(
                 f"observations dated {day}, but no ephemeris in the file is within a day of it"
             )
-        if name_supports(day, raw.name_date) is False:
+        if name_supports(day - raw.name_shift, raw.name_date) is False:
             reasons.append(
                 f"observations dated {day}, but the file name says "
                 + (
@@ -429,35 +566,61 @@ def _days_confirmed(raw: RawFile) -> list[str]:
     return reasons
 
 
-def check_raw(raw: RawFile, station: str, work: Path, tools: Tools) -> None:
-    """Survey a raw file; if its dates disagree with its ephemerides, re-date it once."""
+def check_raw(
+    raw: RawFile,
+    station: str,
+    work: Path,
+    tools: Tools,
+    *,
+    expect_year: int | None = None,
+    today: dt.date | None = None,
+) -> None:
+    """Survey a raw file; if its dates disagree with its ephemerides, or are a
+    week rollover short of ``expect_year``, re-date it once."""
+    today = today or dt.date.today()
     _survey(raw, station, work, tools)
-    reasons = _days_confirmed(raw)
+    reasons = _days_confirmed(raw, expect_year, today)
     if not reasons:
         return
-    target = correction_week(_ephem(raw))
+    # A rollover moves the ephemerides with the observations, so they can't
+    # point to the right week; --year can. Tried first, then the ephemerides.
+    target, by, shift = None, "", dt.timedelta(0)
+    rolled = rollover_week(list(raw.days), expect_year) if expect_year is not None else None
+    if rolled is not None:
+        (target, shift), by = rolled, "rollover"
+    else:
+        target, by = correction_week(_ephem(raw)), "ephemerides"
     if target is not None and target != raw.week:
         first = raw.week
         first_days, first_ephem = raw.days, raw.ephemeris_dates
-        raw.week = target
+        raw.week, raw.name_shift = target, shift
         _survey(raw, station, work, tools)
-        retry = _days_confirmed(raw)
+        retry = _days_confirmed(raw, expect_year, today)
         if not retry:
             raw.corrected_from = first if first is not None else -1
+            raw.corrected_by = by
             return
         # The correction didn't confirm either: report the first survey's days
         # with its reasons, so the held days and their reasons describe the same
         # translation, and say what the retry found.
         raw.week, raw.days, raw.ephemeris_dates = first, first_days, first_ephem
+        raw.name_shift = dt.timedelta(0)
         reasons = reasons + [f"re-dated to GPS week {target}, still: {r}" for r in retry]
     raw.problems.extend(reasons)
 
 
 def write_day(
-    day: dt.date, raws: list[RawFile], station: str, operator: str, work: Path, tools: Tools
+    day: dt.date,
+    raws: list[RawFile],
+    station: str,
+    operator: str,
+    work: Path,
+    tools: Tools,
+    antenna: str | None = None,
 ) -> tuple[Path | None, list[str], list[str] | None]:
     """One teqc call over every raw file holding ``day``, inside that day's window.
 
+    ``antenna`` (type and radome, as in the STA file) replaces the raw file's.
     Returns (RINEX file, reasons it was held, command).
     """
     kinds = {r.kind for r in raws}
@@ -483,6 +646,7 @@ def write_day(
         station,
         "-O.mn",
         station,
+        *(["-O.at", antenna] if antenna else []),
         *TEQC_OPTS,
         "+obs",
         "+",
@@ -575,13 +739,22 @@ def convert(
     compress: bool = True,
     rinex3_out: bool = False,
     country: str = "PHL",
+    expect_year: int | None = None,
+    sta_text: str | None = None,
+    antenna_from_sta: bool = False,
+    today: dt.date | None = None,
 ) -> list[DayResult]:
     """Convert one station's raw files to daily RINEX in ``out_dir``. See the module doc.
 
     With ``rinex3_out``, each checked RINEX 2 day is converted to RINEX 3 by
     gfzrnx and only the RINEX 3 file is written (``rinex3.to_rinex3``).
-    ``country`` is the ISO code in the RINEX 3 file name.
+    ``country`` is the ISO code in the RINEX 3 file name. ``expect_year`` is
+    the year the data is from (``--year``); ``sta_text`` is a Bernese STA file
+    whose TYPE 002 entries each day's equipment must match.
     """
+    today = today or dt.date.today()
+    if antenna_from_sta and sta_text is None:
+        raise ConversionError("--antenna-from-sta needs --sta")
     station = station.upper()
     if not re.fullmatch(r"[A-Z0-9]{4}", station):
         raise ConversionError(f"station must be 4 letters or digits, got {station!r}")
@@ -624,8 +797,11 @@ def convert(
         work.mkdir(parents=True)
         _unpack(raw, work, tools)
         if raw.source is not None:
-            check_raw(raw, station, work, tools)
+            check_raw(raw, station, work, tools, expect_year=expect_year, today=today)
         raws.append(raw)
+    sta = read_sta_equipment(sta_text, station) if sta_text is not None else None
+    if sta is not None and not sta:
+        raise ConversionError(f"the STA file has no TYPE 002 entry for {station}")
 
     results: list[DayResult] = []
 
@@ -714,13 +890,42 @@ def convert(
         holders = by_day[day]
         epochs = len(set().union(*(r.days[day] for r in holders)))
         bad = [f"{r.path.name}: {p}" for r in holders for p in r.problems] + suspects(day)
+        if epochs < MIN_DAY_EPOCHS:
+            bad.append(f"only {epochs} epoch(s): the end of a neighbouring day's file, not a day")
+        entry = sta_entry_for(day, sta) if sta is not None else None
+        if sta is not None and entry is None:
+            bad.append(
+                f"no single STA entry for {station} covers {day} "
+                "(none, or the equipment changes during the day)"
+            )
         if bad:
             result(day, holders, "held", epochs, None, bad, None)
             continue
-        rinex, reasons, cmd = write_day(day, holders, station, operator, day_work, tools)
+        antenna = entry.antenna if (entry is not None and antenna_from_sta) else None
+        rinex, reasons, cmd = write_day(
+            day, holders, station, operator, day_work, tools, antenna=antenna
+        )
         if rinex is None:
             result(day, holders, "held", epochs, None, reasons, cmd)
             continue
+        equipment_notes: list[str] = []
+        if entry is not None:
+            rec, ant = header_equipment(rinex.read_text(errors="replace"))
+            mismatch = []
+            if rec != entry.receiver:
+                mismatch.append(f"receiver {rec!r} in the raw file, {entry.receiver!r} in the STA")
+            if not _same_antenna(ant, entry.antenna):
+                mismatch.append(f"antenna {ant!r} in the raw file, {entry.antenna!r} in the STA")
+            if mismatch:
+                result(day, holders, "held", epochs, None, mismatch, cmd)
+                continue
+            if antenna is not None:
+                raw_ant = holders[0].equipment[1]
+                if not _same_antenna(raw_ant, antenna):
+                    equipment_notes.append(
+                        f"antenna written from the STA file, {antenna!r}; "
+                        f"the raw file has {raw_ant!r}"
+                    )
         rx3_cmd, rx3_notes = None, []
         if rinex3_out:
             assert tools.gfzrnx is not None
@@ -737,10 +942,14 @@ def convert(
         notes = [
             f"{r.path.name}: re-dated from GPS week "
             f"{'teqc default' if r.corrected_from == -1 else r.corrected_from} to {r.week}, "
-            "as its ephemerides say"
+            + (
+                f"a GPS week rollover short of --year {expect_year}"
+                if r.corrected_by == "rollover"
+                else "as its ephemerides say"
+            )
             for r in holders
             if r.corrected_from is not None
-        ]
+        ] + equipment_notes
         if any(not r.ephemeris_dates for r in holders):
             notes.append("no ephemerides in a raw file: dated by teqc and the file name only")
         status = "corrected" if any(r.corrected_from is not None for r in holders) else "ok"
@@ -786,6 +995,23 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--country", default="PHL", help="ISO country code for RINEX 3 file names (default PHL)"
     )
+    ap.add_argument(
+        "--year",
+        type=int,
+        help="the year the data is from; needed for days dated more than 1024 GPS weeks "
+        "(19.6 years) ago, which a receiver past a week rollover would also produce",
+    )
+    ap.add_argument(
+        "--sta",
+        type=Path,
+        help="Bernese STA file: hold any day whose receiver or antenna differs from its "
+        "TYPE 002 entry",
+    )
+    ap.add_argument(
+        "--antenna-from-sta",
+        action="store_true",
+        help="write the STA file's antenna instead of the raw file's (needs --sta)",
+    )
     ap.add_argument("--work", type=Path, help="scratch folder (default: a new one under --out)")
     args = ap.parse_args(argv)
 
@@ -813,6 +1039,9 @@ def main(argv: list[str] | None = None) -> int:
             compress=not args.plain,
             rinex3_out=args.rinex3,
             country=args.country.upper(),
+            expect_year=args.year,
+            sta_text=args.sta.read_text(encoding="latin-1") if args.sta else None,
+            antenna_from_sta=args.antenna_from_sta,
         )
     except (ConversionError, OSError) as e:
         # OSError too: a traceback exits 1, which this command uses for

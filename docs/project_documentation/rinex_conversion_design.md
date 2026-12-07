@@ -6,7 +6,13 @@
 - **RINEX 3 output is built too** (`rinex-convert --rinex3`, 2026-12-01), for
   runs that need RINEX 3. **It isn't for production yet:** its L2 labels are
   unconfirmed (*RINEX 3 output* below). RINEX 2 stays the default.
-- **Not built:** the console page and the holding and acceptance step.
+- **Not built:** the console page and the holding and acceptance step. The
+  queue and worker they need are designed in `analysis_jobs_design.md`.
+- **Tested against the team's RINEX, 2026-12-08** (*Test against the team's
+  RINEX* below). That found three faults, now fixed: a receiver past a GPS
+  week rollover passed as "ok", one-epoch "days" were written, and the antenna
+  wasn't checked against the STA file.
+
 **Scope:**
 - **Continuous stations first.** These are section 4.4 of the BSW 5.2 work
   instruction.
@@ -186,6 +192,10 @@ with the Windows scripts.
 
 ## Decisions before building
 
+Decided 2026-12-08 (the maintainer, on the recommendations below): upload
+through the console, RINEX 2, and accepted days to `$D/RINEX2/<year>/`. Who
+returns converted days to the team for the file server is still open.
+
 1. **Narrow the settled "not ported" entry to campaign data.** Done in this
    change, on the evidence above.
 2. **Where raw files come from.**
@@ -218,9 +228,39 @@ with the Windows scripts.
   `campv5.exe`/`campv6.exe` builds of the Python we hold? `splname.exe` and
   `compress.exe` were identified on 2026-12-01: they're Windows helpers from
   Hatanaka's compression package, and the Linux path doesn't need them.
-- **Test against a sample.** Run the CLI on a sample of continuous stations'
-  raw files in the archive, against the RINEX the team made from the same days.
-  The checks should hold the faulty days and pass the rest.
+- **Test against a sample.** Done 2026-12-08; see below.
+
+## Test against the team's RINEX, 2026-12-08
+
+53 station-days of nine continuous stations' raw files, copied from
+`/srv/gnss-archive/legacy` to scratch and converted. Where the team's RINEX
+for the same day is in `/srv/gnss-archive/datapool/PHIVOLCS`, the two were
+compared epoch by epoch on L1, L2, C1, P1 and P2.
+
+| Receiver (stations) | Days compared | Result |
+|---|---|---|
+| Leica GRX1200 (APAR, MABN) | 29 | identical, 0 differences in about 3.1 million values, epoch counts equal |
+| Trimble NetRS (TACB) | 5 | identical, 0 in about 450,000 |
+| Trimble 5700 (VIGN, MARL) | 9 | code identical; phase differs by a whole number of cycles per arc, which the ambiguities absorb. Several days differ in epoch count, so the team converted from other raw pieces; not explained |
+
+**Faults found, fixed in the same change:**
+- **A receiver past a GPS week rollover.** MSBT's Trimble 5700 (firmware
+  1.24) wrote 2017-18 data as 1998: observations, ephemerides, file names and
+  file timestamps all 1024 weeks early, so every check agreed. Now any day
+  whose date 1024 weeks later has also passed is held, and `--year` re-dates
+  it. Re-dated with `--year 2018`, MSBT 2017 DOY 328 matches the team's file:
+  2,879 epochs, 0 differences in 100,901 values.
+- **One-epoch days.** teqc puts a file's last epoch, at 00:00:00, into a day of
+  its own. A day under 10 epochs is now held.
+- **Antenna.** MABN 2015's raw files say LEIAX1202GG. PHSUP.STA and the team's
+  files say LEIAS10. `--sta` now holds a day whose receiver or antenna differs
+  from the STA file, and `--antenna-from-sta` writes the STA's antenna and
+  records the raw file's.
+
+**Held correctly:** two MARL days that teqc reads no observations from, and an
+MSBT day whose pieces didn't join.
+
+**Still to do:** import one converted day through Bernese 5.4's RXOBV3.
 
 ## RINEX 3 output
 
