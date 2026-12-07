@@ -47,8 +47,10 @@ TWO FAULTS OF THE 5.2 SCRIPTS THAT THIS REMOVES
 
 TWO MORE CHECKS ON EACH WRITTEN DAY
 
-- A "day" with fewer than ``MIN_DAY_EPOCHS`` epochs is held. teqc puts a file's
-  last epoch at 00:00:00 into a day of its own, and that is not a day.
+- A "day" with fewer than ``MIN_DAY_EPOCHS`` epochs is skipped: recorded with
+  status "skipped", not written, and not counted as held. teqc puts a file's
+  last epoch at 00:00:00 into a day of its own, and that is not a day. Held
+  stays for days a person has to look at.
 - With ``--sta``, the day's receiver and antenna (with radome) must match the
   STA file's entry for the station and date, the check Bernese's RINEX import
   makes. A mismatch holds the day. ``--antenna-from-sta`` writes the STA's
@@ -168,7 +170,7 @@ class RawFile:
 class DayResult:
     station: str
     date: str
-    status: str  # "ok" | "corrected" | "held"
+    status: str  # "ok" | "corrected" | "held" | "skipped" (too few epochs to be a day)
     epochs: int
     raw_files: list[str]
     output: str | None
@@ -326,10 +328,12 @@ class StaEntry:
     antenna: str  # antenna and radome, 20 characters
 
 
-def _sta_time(text: str) -> dt.datetime | None:
+def _sta_time(text: str, blank: dt.datetime) -> dt.datetime | None:
+    """A STA FROM/TO time; ``blank`` for an empty field (Bernese reads a blank
+    FROM as since ever and a blank TO as still in place); None when unreadable."""
     text = text.strip()
     if not text:
-        return None
+        return blank
     try:
         return dt.datetime.strptime(text, "%Y %m %d %H %M %S")
     except ValueError:
@@ -348,7 +352,9 @@ def read_sta_equipment(text: str, station: str) -> list[StaEntry]:
             break
         if not in_002 or len(line) < 141 or line[:16].split()[:1] != [station]:
             continue
-        start, end = _sta_time(line[27:46]), _sta_time(line[48:67])
+        # A station's current entry usually has a blank TO (PHSUP.STA: 19 rows).
+        start = _sta_time(line[27:46], dt.datetime.min)
+        end = _sta_time(line[48:67], dt.datetime.max)
         if start is None or end is None:
             continue
         entries.append(StaEntry(start, end, line[69:89].rstrip(), line[121:141].rstrip()))
@@ -554,7 +560,11 @@ def _days_confirmed(raw: RawFile, expect_year: int | None, today: dt.date) -> li
             reasons.append(
                 f"observations dated {day}, but no ephemeris in the file is within a day of it"
             )
-        if name_supports(day - raw.name_shift, raw.name_date) is False:
+        named = name_supports(day - raw.name_shift, raw.name_date)
+        if named is False and raw.name_shift:
+            # A file renamed with the real date (not the receiver's early one).
+            named = name_supports(day, raw.name_date)
+        if named is False:
             reasons.append(
                 f"observations dated {day}, but the file name says "
                 + (
@@ -787,6 +797,11 @@ def convert(
     versions = tool_versions(tools)
     out_dir.mkdir(parents=True, exist_ok=True)
     log_path = out_dir / "conversions.jsonl"
+    # Read before the surveys, so a STA file without the station stops the run
+    # before teqc has been run over every raw file.
+    sta = read_sta_equipment(sta_text, station) if sta_text is not None else None
+    if sta is not None and not sta:
+        raise ConversionError(f"the STA file has no TYPE 002 entry for {station}")
     raws: list[RawFile] = []
     for i, p in enumerate(sorted(raw_paths)):
         kind = raw_kind(p)
@@ -799,9 +814,6 @@ def convert(
         if raw.source is not None:
             check_raw(raw, station, work, tools, expect_year=expect_year, today=today)
         raws.append(raw)
-    sta = read_sta_equipment(sta_text, station) if sta_text is not None else None
-    if sta is not None and not sta:
-        raise ConversionError(f"the STA file has no TYPE 002 entry for {station}")
 
     results: list[DayResult] = []
 
@@ -890,8 +902,12 @@ def convert(
         holders = by_day[day]
         epochs = len(set().union(*(r.days[day] for r in holders)))
         bad = [f"{r.path.name}: {p}" for r in holders for p in r.problems] + suspects(day)
+        if epochs < MIN_DAY_EPOCHS and not bad:
+            why = f"only {epochs} epoch(s): the end of a neighbouring day's file, not a day"
+            result(day, holders, "skipped", epochs, None, [why], None)
+            continue
         if epochs < MIN_DAY_EPOCHS:
-            bad.append(f"only {epochs} epoch(s): the end of a neighbouring day's file, not a day")
+            bad.append(f"only {epochs} epoch(s)")
         entry = sta_entry_for(day, sta) if sta is not None else None
         if sta is not None and entry is None:
             bad.append(
@@ -920,12 +936,12 @@ def convert(
                 result(day, holders, "held", epochs, None, mismatch, cmd)
                 continue
             if antenna is not None:
-                raw_ant = holders[0].equipment[1]
-                if not _same_antenna(raw_ant, antenna):
-                    equipment_notes.append(
-                        f"antenna written from the STA file, {antenna!r}; "
-                        f"the raw file has {raw_ant!r}"
-                    )
+                equipment_notes.extend(
+                    f"antenna written from the STA file, {antenna!r}; "
+                    f"{r.path.name} has {r.equipment[1]!r}"
+                    for r in holders
+                    if not _same_antenna(r.equipment[1], antenna)
+                )
         rx3_cmd, rx3_notes = None, []
         if rinex3_out:
             assert tools.gfzrnx is not None
@@ -1059,8 +1075,12 @@ def main(argv: list[str] | None = None) -> int:
         for reason in r.reasons:
             print(f"    {reason}")
     held = sum(r.status == "held" for r in results)
-    written = len(results) - held
-    print(f"\n{written} day(s) written, {held} held. Log: {args.out / 'conversions.jsonl'}")
+    written = sum(r.status in ("ok", "corrected") for r in results)
+    skipped = sum(r.status == "skipped" for r in results)
+    print(
+        f"\n{written} day(s) written, {held} held, {skipped} skipped. "
+        f"Log: {args.out / 'conversions.jsonl'}"
+    )
     if not written:
         return 2
     return 1 if held else 0

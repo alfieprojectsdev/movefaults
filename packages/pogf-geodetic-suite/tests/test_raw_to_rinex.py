@@ -307,6 +307,15 @@ def test_sta_entry_must_cover_the_whole_day():
     assert rr.sta_entry_for(D(1979, 1, 1), rows) is None
 
 
+def test_a_blank_sta_to_is_still_in_place():
+    # A station's current entry usually leaves TO blank (19 rows of PHSUP.STA).
+    line = _sta_line("AIRA 21742S001", "2021 01 25 01 00 00", " " * 19,
+                     "TRIMBLE ALLOY", "TRM59800.00     SCIS")  # fmt: skip
+    (row,) = rr.read_sta_equipment(f"TYPE 002: STATION INFORMATION\n{line}\n", "AIRA")
+    assert rr.sta_entry_for(D(2026, 12, 8), [row]).receiver == "TRIMBLE ALLOY"
+    assert rr.sta_entry_for(D(2021, 1, 25), [row]) is None  # starts at 01:00
+
+
 def test_header_equipment_and_antenna_comparison():
     header = (
         f"{'0220279495':<20}{'LEICA GRX1200GGPRO':<20}{'8.20':<20}REC # / TYPE / VERS\n"
@@ -328,5 +337,5 @@ def test_a_rolled_over_receiver_is_held_then_redated_with_year(tmp_path):
     assert by_date["2017-11-24"].status == "corrected"
     assert "rollover" in by_date["2017-11-24"].reasons[0]
     # the file's last epoch, alone at 00:00:00 the next day, is not a day
-    assert by_date["2017-11-25"].status == "held"
+    assert by_date["2017-11-25"].status == "skipped"
     assert "not a day" in by_date["2017-11-25"].reasons[-1]
