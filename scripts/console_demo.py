@@ -7,7 +7,7 @@
 
 It needs Playwright's Chromium (`uv run --with playwright==1.64.1 playwright install
 chromium`) and Linux: the console's test setup takes a lock with fcntl, so on Windows
-run it under WSL. It writes demo.webm and demo.srt to --out, which must be outside the
+run it under WSL. It writes demo.webm, demo.srt and timeline.json to --out, which must be outside the
 repository (*.mp4 is gitignored here, and the video is not repository material), and
 converts to demo.mp4 when an ffmpeg with libx264 is on PATH; otherwise it prints the
 command to run.
@@ -404,6 +404,7 @@ class Show:
         self.cues.append((self.now(), text))
 
     def card(self, card: Card) -> None:
+        self.masks([])  # masks are added after the card in the page, so they would show on it
         self.page.evaluate(
             "([t, l, n, d]) => showCard(t, l, n, d)",
             [
@@ -552,7 +553,8 @@ class Show:
         self.page.wait_for_timeout(300)
         self.failure_masks()
         self.page.evaluate("() => cover(false)")
-        self.ring(self.frame.locator(".viewer .ln").nth(27))
+        # The error line the viewer marks (a *** line), not a fixed line number.
+        self.ring(self.frame.locator(".viewer .ln.err").last)
         self.say(s, 2)
 
     def do_runs(self, s: Scene) -> None:
