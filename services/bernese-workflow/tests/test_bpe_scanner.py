@@ -78,6 +78,13 @@ EXPECTED = {
         ("OPNERR", "OPEN_FAILED"),
         {"file_name": "${P}/MXP230100/STA/EXAMPLE.STA", "iostat": "2"},
     ),
+    # One baseline (AGUS-ALCA) with almost no data in a per-baseline QIF step.
+    # The STA overlap ### warnings earlier in the LOG are not the cause.
+    "PSD261050_RP261050_432_005": (
+        "GPSEST",
+        ("solcheck", "INVERSION_FAILED"),
+        {"inversion_failed": "degree of freedom is negative"},
+    ),
 }
 
 
