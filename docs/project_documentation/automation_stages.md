@@ -89,7 +89,7 @@ the cheap checks on stage 1 for now.
 | 5 | **Snapshot the continuous `offsets` catalog** | Only the campaign catalog is captured, and ALBU, a continuous site, had a live defect | Maintainer | Not started |
 | 6 | **Detect outliers on residuals from the fit** | The trend can hide real outliers today | Maintainer | Not started |
 | 7 | **Build offset detection, and show its candidates in the console** for an analyst to confirm or reject | The domain owner's top unbuilt request, and it fits decision support. No detector exists yet, so most of this task is that new machinery (stage 3 below) | Maintainer | Not started |
-| 8 | **Run the cheap stage 1 checks**: are the `.exe`s builds of the Python we hold, what are `splname.exe` and `compress.exe`, and does `runpkr00` work on a real Trimble `.T0x` | They close a succession risk and may change the stage 1 plan | Maintainer, with files from the team | Not started |
+| 8 | **Run the cheap stage 1 checks**: are the `.exe`s builds of the Python we hold, what are `splname.exe` and `compress.exe` (identified 2026-12-01), and does `runpkr00` work on a real Trimble `.T0x` | They close a succession risk and may change the stage 1 plan | Maintainer, with files from the team | `runpkr00` done 2026-11-30: a real NetR9 `.T02` converted on gps3 (`rinex_conversion_design.md`). `splname.exe`/`compress.exe` identified 2026-12-01. The `campv*.exe` check not started |
 | 9 | **Fetch new products nightly, and report CONFIG and REF files that differ from AIUB's** (`bernese-update-products`) | Products were fetched only by hand, and gps3's tables had fallen up to two years behind without anyone being told | Maintainer | Built; on gps3's crontab at 02:20 (checked 2026-11-07) |
 
 **Order:** 2 and 3 come before 7, because a detector run over reprocessed series
@@ -130,7 +130,7 @@ in the same PR that moves it.
 
 | Stage | Work instruction | What it does | Status |
 |---|---|---|---|
-| **1** | §4 | RAW → RINEX | ⏳ **Untouched** — Windows `.exe` + interactive Python |
+| **1** | §4 | RAW → RINEX | ⏳ **Untouched** — Windows `.exe` + interactive Python in production. `rinex-convert` (continuous stations, CLI only) built 2026-11-30: `rinex_conversion_design.md` |
 | **2** | §5 | RINEX → coordinates | ✅ **Largely automated** (2026-08) |
 | **3** | §6 | coordinates → velocities | 🔄 **Inverted** — the hard part and the plumbing are ported, and production uses neither |
 
@@ -153,7 +153,11 @@ the pipeline" is a claim that stage 2 alone does not support.
 
 ## Stage 1 — RAW → RINEX (§4)
 
-**Status: untouched.** Nothing in this monorepo performs this stage.
+**Status: untouched in production.** Production RINEX still comes from the Windows
+scripts. Since 2026-11-30 the monorepo has a command-line converter for continuous
+stations, `rinex-convert`, not yet run against the team's RINEX or wired into the
+console; its design is in `rinex_conversion_design.md`. Campaign data still waits on
+the digital logsheet.
 
 ### What it is today
 
@@ -171,11 +175,11 @@ no version control before that.
 | Tool | References | Linux status |
 |---|---|---|
 | `teqc` | 2684 | Installed on gps3. **RINEX 2 only** — refuses RINEX 3 on line 1 |
-| `runpkr00` | 777 | Trimble raw unpacker. **Linux binaries exist** — [UNAVCO KB 744](https://kb.unavco.org/article/trimble-runpkr00-latest-versions-744.html). On gps3 in `~/bin` since 2026-09-03; not yet shown to work on a real Trimble `.T0x` |
-| `gfzrnx` | 11 | Installed. Reads RINEX 3. Licence terms to be documented per use |
+| `runpkr00` | 777 | Trimble raw unpacker. **Linux binaries exist** — [UNAVCO KB 744](https://kb.unavco.org/article/trimble-runpkr00-latest-versions-744.html). On gps3 in `~/bin` since 2026-09-03; **converted a real NetR9 `.T02` on 2026-11-30**. Earlier: not yet shown to work on a real Trimble `.T0x` |
+| `gfzrnx` | 11 | Installed. Reads RINEX 3. Writes `rinex-convert --rinex3` output (2026-12-01), used only where a run needs RINEX 3; the licence question was set aside for that use by the maintainer |
 | `crx2rnx` / `rnx2crx` | 6 | Hatanaka compression. Trivially available on Linux |
 | `campv5.exe`, `campv6.exe`, `campv5_mounted.exe`, `campv5_combine.exe` | — | Almost certainly PyInstaller builds of `campaign_v5.py`, `campaign_v6.py`, `campaign_v5_mounted.py`, `campaign_v5_combine.py` — the naming matches 4-for-4 and we hold the Python. **Verify before relying on it.** |
-| `splname.exe`, `compress.exe` | — | **No source counterpart snapshotted.** Unidentified. |
+| `splname.exe`, `compress.exe` | — | Identified 2026-12-01. Both are Windows programs from Hatanaka's RINEX compression package for Windows (`RNXCMP_4.0.7_Windows_bcc\bin`, named in the team's `hatanaka2obs.bat`). `splname.exe` is a Win32 console program (Borland C++, 2010; archived copy in `luzon-bern52`) that prints `set base=`/`set last=` lines so `RNX2CRZ1.BAT`/`CRZ2RNX1.BAT` can split a file name. `compress.exe` is the Windows build of Unix `compress` (`.Z` files); no copy is archived. **Linux counterparts:** `splname` has none and needs none: the Unix RNXCMP front ends are shell scripts. Writing `.Z` needs `compress` from the `ncompress` package, not installed on gps3; reading `.Z` works with gzip (`/usr/bin/uncompress`, `gzip -d`). `rinex-convert` uses neither: it runs RNX2CRX and gzips |
 
 ### The real blocker is not the scripts
 
@@ -206,8 +210,11 @@ the script port is downstream of it.**
 1. **Verify the frozen `.exe`s are builds of the Python we hold.** This is a
    half-day and it either closes a succession risk or reveals one. Do it soon —
    it is cheap and the answer changes the plan.
-2. **Identify `splname.exe` and `compress.exe`.** Same argument.
+2. **Identify `splname.exe` and `compress.exe`.** **Done 2026-12-01:** Hatanaka's
+   Windows batch helpers, not PHIVOLCS code (table above).
 3. **Test the `runpkr00` Linux build on gps3,** where it has been since 2026-09-03.
+   **Done 2026-11-30:** a NetR9 `.T02` from the archive converted, then teqc wrote
+   its RINEX (`rinex_conversion_design.md`).
    Located 2026-08-13 at
    [UNAVCO KB 744](https://kb.unavco.org/article/trimble-runpkr00-latest-versions-744.html).
    This was the dependency most likely to pin stage 1 to Windows, and it

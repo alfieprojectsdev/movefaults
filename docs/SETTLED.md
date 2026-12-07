@@ -267,13 +267,13 @@ a header position good to ~100 m cannot distinguish a mark from another mark
 | **Use `grep`/BM25 for the mail and manual corpora, not RAG** | searching BSWMAIL for the MAXPAR failure returned a correct *negative* in milliseconds; a model would have produced something |
 | **VNNI is a reason to implement on the R740, never a reason to choose a problem** | it is idle even under BPE (Bernese is float64, VNNI is int8) but sits inside a core, so it costs cores to use. Only waveform-shaped problems benefit; tabular ones gain nothing. §4c |
 | **Per-component architecture** (VADASE hexagonal, ingestion Celery, bernese BPEBackend+Command/Builder, others flat) | decided 2026-04-15 |
-| **teqc first, gfzrnx as fallback** on exactly two triggers: teqc refusing a RINEX 3 file, and teqc not installed. Any *other* teqc failure raises | teqc is more exercised and its output is what downstream parses. gfzrnx needs a commercial licence for operational use |
+| **teqc first, gfzrnx as fallback** on exactly two triggers: teqc refusing a RINEX 3 file, and teqc not installed. Any *other* teqc failure raises | teqc is more exercised and its output is what downstream parses. gfzrnx needs a commercial licence for operational use (for `rinex-convert --rinex3` the maintainer set the licence question aside, 2026-12-01: `rinex_conversion_design.md`) |
 | **All substantive work reaches `main` through a PR**; branches live ≤1 week | a branch that outlived its purpose became a second trunk and cost a full session to reconcile (PR #57) |
 | **Comms between the T420 and R740 sessions go as PR comments** when PR-scoped; rsync'd markdown otherwise. Never paste, never hand-relay through the user | SOP 2026-08-25 |
 | **Human-in-the-loop at outlier review.** The target is decision support, not autonomy | `automation_stages.md` |
 | **No cron for the scientific pipeline.** Run *status* has cron, and so does fetching input products (`bernese-update-products`, approved 2026-11-06: it only adds missing files and replaces no reference file); the pipeline does not | its failure mode is silent wrong numbers; scheduling removes the person who would notice |
 | **Non-commercial free tiers are a legitimate fit** (Vercel Hobby et al.) | PHIVOLCS work generates no profit by design |
-| **`analysis/` `01 RINEX conversion` is not ported yet** | downstream of the digital logsheet; porting now automates the wrong half |
+| **`analysis/` `01 RINEX conversion` is not ported yet for campaign data** | downstream of the digital logsheet; porting now automates the wrong half. **Narrowed 2026-11-30 to campaign data:** a continuous station needs no logsheet value (height 0, equipment in the STA), and the Linux `runpkr00` and `teqc` converted real archive files on gps3. Design: `project_documentation/rinex_conversion_design.md` |
 | **Decimal year is `year + DOY/365.25`** — DOY 1 is `year + 0.0027`, not `year.0000`. Do not "correct" it to `(DOY-1)/365.25` | the `offsets` catalog, every published PLOT file and every published velocity are written in it, and staff compute catalog entries by hand this way. The absolute epoch has no scientific meaning; agreement with the catalog does. Settled 2026-08-25, pinned by tests in `test_crd_pipeline.py` |
 | **Do not partition the PH network into clusters yet** | GSI partitioned at ~1,240 stations; we have ~107. Partitioning is a scaling remedy whose cost is paid at the combination step — V3's non-unique troposphere is what that cost looks like |
 | **Keep the multi-station minimum-constraint datum**; do not adopt GEONET's single fixed station | its failure mode is *global* — one station's unmodelled motion reached all ~1,240 GEONET stations — and it needs a daily wide-area solution to be safe |
@@ -646,6 +646,14 @@ Old documents and older memory still assert these. They are wrong.
 A settled-list that suppresses live questions is worse than none. These are
 genuinely unresolved as of 2026-09-24, re-checked 2026-10-14, and *should* be
 worked on:
+
+- **How many file-server RINEX days lost a segment in conversion.** The 5.2 scripts call
+  teqc once per raw file with `-tbin 1d`, so a day held in two raw files keeps only the
+  file converted last. In one Leica folder of APAR raw files (2019 to 2021), all 89 days
+  held in two raw files are short in the datapool, by 124,751 epochs in all; 2021 DOY
+  055 has 98 of 2,788. Days in one raw file match exactly. Other stations, folders and
+  Trimble data haven't been surveyed, and whether to replace the short days is the
+  team's call. `rinex-convert` joins the pieces (`rinex_conversion_design.md`).
 
 - **Whether the patches or the local build changed PHREF's solutions, and how a tiny
   change becomes up to 40.5 mm.** The binaries replaced on 2026-09-02 are the cause (§2),
