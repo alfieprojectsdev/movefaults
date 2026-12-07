@@ -283,6 +283,10 @@ entries:
     scope: session
     status: established
     diagnosis: >
+      Check the message first: this row is for "degree of freedom is
+      negative". The lookup ignores everything after "Inversion failed:", so
+      any other GPSEST inversion failure (a singular normal equation matrix,
+      for one) also lands here, and none of what follows applies to it.
       A GPSEST run had more unknowns than observations. In the per-baseline
       ambiguity steps (R2S_QIF, R2S_L53, R2S_L12) that means one baseline kept
       almost no data after screening. The BPE step's PARAM1 in the .PRT names
@@ -293,7 +297,8 @@ entries:
       In a network-wide GPSEST step the same message means the whole session
       is short of data, and the remedy below does not apply.
     remedy: >
-      Find the station with the short or broken file (epoch count, start time,
+      Only for the per-baseline steps (R2S_QIF, R2S_L53, R2S_L12) and only for
+      "degree of freedom is negative". Find the station with the short or broken file (epoch count, start time,
       and CODSPP outlier periods in OUT/SPP_*.OUT). Unstage that station for the
       day, by removing its link in V_RNXDIR and never the archive file, then
       redo the day. A later scripts/stage_year_obs.py run over that day links
