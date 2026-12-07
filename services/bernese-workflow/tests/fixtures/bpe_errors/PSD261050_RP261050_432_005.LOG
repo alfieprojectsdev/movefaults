@@ -1,0 +1,73 @@
+Perl version: 5.038002
+Perl path   : /usr/bin/perl
+LOGFILE_HEADER
+4: "" ""
+
+>>> CPU/Real time for pgm "GPSEST": 0:00:01.006 / 0:00:01.006
+
+Call to GPSEST failed:
+ ### SR D_STACRX:chkType002: Overlapping intervals in TYPE 002, file: ${P}/PSD261050/STA/PHSUP.STA    
+      BTUN BTUN        1980 01 06 00 00 00  2099 12 31 00 00 00 TRIMBLE 5700         TRM29659.00     NONE
+      BTUN BTUN        2016 08 26 00 00 00  2017 04 17 23 59 59 TRIMBLE 5700         TRM29659.00     NONE
+
+ ### SR D_STACRX:chkType002: Overlapping intervals in TYPE 002, file: ${P}/PSD261050/STA/PHSUP.STA    
+      SPAB SPAB        1980 01 06 00 00 00  2015 10 22 23 59 59 LEICA MC500          LEIAT504        NONE
+      SPAB SPAB        2015 05 22 00 00 00  2015 10 22 23 59 59 LEICA MC500          LEIAT504        NONE
+
+ ### SR D_STACRX:chkType002: Overlapping intervals in TYPE 002, file: ${P}/PSD261050/STA/PHSUP.STA    
+      URDT URDT        1980 01 06 00 00 00  2016 05 24 23 59 59 LEICA MC500          LEIAT504        NONE
+      URDT URDT        2016 05 24 00 00 00  2099 12 31 00 00 00 LEICA GRX1200+GNSS   LEIAT504        NONE
+
+
+ ### SR HEDINF: No observations for requested satellite system found.
+                Satellite system: GLONASS not selected anymore.
+
+
+ ### SR HEDINF: No observations for requested satellite system found.
+                Satellite system: GALILEO not selected anymore.
+
+
+ ### SR HEDINF: No observations for requested satellite system found.
+                Satellite system: SBAS    not selected anymore.
+
+
+ ### SR HEDINF: No observations for requested satellite system found.
+                Satellite system: BEIDOU  not selected anymore.
+
+
+ ### SR HEDINF: No observations for requested satellite system found.
+                Satellite system: QZSS    not selected anymore.
+
+ ### SR D_STACRX:chkType002: Overlapping intervals in TYPE 002, file: ${P}/PSD261050/STA/PHSUP.STA    
+      BTUN BTUN        1980 01 06 00 00 00  2099 12 31 00 00 00 TRIMBLE 5700         TRM29659.00     NONE
+      BTUN BTUN        2016 08 26 00 00 00  2017 04 17 23 59 59 TRIMBLE 5700         TRM29659.00     NONE
+
+ ### SR D_STACRX:chkType002: Overlapping intervals in TYPE 002, file: ${P}/PSD261050/STA/PHSUP.STA    
+      SPAB SPAB        1980 01 06 00 00 00  2015 10 22 23 59 59 LEICA MC500          LEIAT504        NONE
+      SPAB SPAB        2015 05 22 00 00 00  2015 10 22 23 59 59 LEICA MC500          LEIAT504        NONE
+
+ ### SR D_STACRX:chkType002: Overlapping intervals in TYPE 002, file: ${P}/PSD261050/STA/PHSUP.STA    
+      URDT URDT        1980 01 06 00 00 00  2016 05 24 23 59 59 LEICA MC500          LEIAT504        NONE
+      URDT URDT        2016 05 24 00 00 00  2099 12 31 00 00 00 LEICA GRX1200+GNSS   LEIAT504        NONE
+
+
+ *** SR neqsolve: A posteriori RMS of unit weight set to   0.0010
+                  vTPv / DOF:   0.2823E-02 /  -1.5000E+01
+
+
+ ### SR solcheck:    8 singular element(s) found:
+                    Num   Type
+                   -----  -----
+                       4  S_   
+                       6  S_   
+                      24  S_   
+                      26  S_   
+                      31  S_   
+                      33  S_   
+                      51  S_   
+                      53  S_   
+
+ *** SR solcheck, PG GPSEST (07-Dec-2026 20:25:33)
+        Inversion failed: degree of freedom is negative
+
+Test: 0, 1,  @ quit

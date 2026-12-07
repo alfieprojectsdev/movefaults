@@ -275,3 +275,38 @@ entries:
       Check that the day's ERP file was fetched (scripts/fetch_igs_products.sh)
       and covers the day either side of the session.
     source: 'AIUB FAQ, "GETPOL: NO SUITABLE EPOCHS IN POLE FILE"'
+
+  # --- Observations ----------------------------------------------------------
+
+  - emitter: solcheck
+    message: 'Inversion failed: degree of freedom is negative'
+    scope: session
+    status: established
+    diagnosis: >
+      Check the message first: this row is for "degree of freedom is
+      negative". The lookup ignores everything after "Inversion failed:", so
+      any other GPSEST inversion failure (a singular normal equation matrix,
+      for one) also lands here, and none of what follows applies to it.
+      A GPSEST run had more unknowns than observations. In the per-baseline
+      ambiguity steps (R2S_QIF, R2S_L53, R2S_L12) that means one baseline kept
+      almost no data after screening. The BPE step's PARAM1 in the .PRT names
+      the baseline by its abbreviation (AGAC for AGUS-ALCA; the campaign's
+      .ABB file maps the halves to stations); its "Total number of authentic
+      observations" in OUT/QIF_<yyyy><ddd>0_<baseline>.OUT, or its #OBS. in
+      OUT/MPR_<yyyy><ddd>0.SUM, is a small fraction of the other baselines'.
+      In a network-wide GPSEST step the same message means the whole session
+      is short of data, and the remedy below does not apply.
+    remedy: >
+      Only for the per-baseline steps (R2S_QIF, R2S_L53, R2S_L12) and only for
+      "degree of freedom is negative". Find the station with the short or broken file (epoch count, start time,
+      and CODSPP outlier periods in OUT/SPP_*.OUT). Unstage that station for the
+      day, by removing its link in V_RNXDIR and never the archive file, then
+      redo the day. A later scripts/stage_year_obs.py run over that day links
+      the file again unless the station is passed to --exclude. If another
+      baseline is also short, repeat for its station.
+    confirm: the day redone without the station writes FIN_*.NQ0
+    source: >
+      PHSUP 2026 DOY 105 (2026-12-07): baseline AGUS-ALCA kept 768 phase
+      observations against a median of 22,822; ALCA's file starts at 07:15
+      and CODSPP rejected further spans. GPSEST in R2S_QIF stopped the session.
+      Redone without ALCA the same night: FIN_20261050 written, 85 stations.
