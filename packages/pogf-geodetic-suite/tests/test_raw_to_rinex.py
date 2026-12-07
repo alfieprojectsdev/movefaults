@@ -198,6 +198,8 @@ def _sample(name):
 def _convert(tmp_path, station, names, **kw):
     raws = [_sample(n) for n in names]
     tools = _tools()
+    # A fixed today: the wall clock would hold PIVS 2011 as rollover-ambiguous from 2031.
+    kw.setdefault("today", TODAY)
     return rr.convert(
         raws, station, tmp_path / "out", tmp_path / "work", "TEST", tools, compress=False, **kw
     )

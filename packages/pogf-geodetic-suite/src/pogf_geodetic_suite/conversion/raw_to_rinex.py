@@ -526,7 +526,8 @@ def _survey(raw: RawFile, station: str, work: Path, tools: Tools) -> None:
         cwd=out,
     )
     raw.days = {}
-    for f in out.iterdir():
+    raw.equipment = ("", "")
+    for f in sorted(out.iterdir()):
         day = daily_file_date(f.name)
         if day is None:
             continue
@@ -593,7 +594,8 @@ def check_raw(
     if not reasons:
         return
     # A rollover moves the ephemerides with the observations, so they can't
-    # point to the right week; --year can. Tried first, then the ephemerides.
+    # point to the right week; --year can. When the days are a rollover short of
+    # --year that is the one re-dating tried; otherwise the ephemerides are.
     target, by, shift = None, "", dt.timedelta(0)
     rolled = rollover_week(list(raw.days), expect_year) if expect_year is not None else None
     if rolled is not None:
@@ -603,6 +605,7 @@ def check_raw(
     if target is not None and target != raw.week:
         first = raw.week
         first_days, first_ephem = raw.days, raw.ephemeris_dates
+        first_equipment = raw.equipment
         raw.week, raw.name_shift = target, shift
         _survey(raw, station, work, tools)
         retry = _days_confirmed(raw, expect_year, today)
@@ -614,6 +617,7 @@ def check_raw(
         # with its reasons, so the held days and their reasons describe the same
         # translation, and say what the retry found.
         raw.week, raw.days, raw.ephemeris_dates = first, first_days, first_ephem
+        raw.equipment = first_equipment
         raw.name_shift = dt.timedelta(0)
         reasons = reasons + [f"re-dated to GPS week {target}, still: {r}" for r in retry]
     raw.problems.extend(reasons)
@@ -890,11 +894,18 @@ def convert(
     # days above. Writing that day from the other files alone is the lost-segment
     # fault, so it holds every day its name dates, or, with no date in its name,
     # every day of the run.
+    # With --year, a file the rollover re-dating failed on is named with the
+    # receiver's early date, so its name is also checked 1024 and 2048 weeks back.
+    name_shifts = [dt.timedelta(0)] + ([ROLLOVER, 2 * ROLLOVER] if expect_year is not None else [])
+
+    def may_hold(day: dt.date, r: RawFile) -> bool:
+        return any(name_supports(day - s, r.name_date) is not False for s in name_shifts)
+
     def suspects(day: dt.date) -> list[str]:
         return [
             f"{r.path.name} may hold this day and was not converted: {p}"
             for r in raws
-            if r.problems and day not in r.days and name_supports(day, r.name_date) is not False
+            if r.problems and day not in r.days and may_hold(day, r)
             for p in r.problems
         ]
 
