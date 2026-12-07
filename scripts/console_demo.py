@@ -282,13 +282,15 @@ CARDS = [
     Card(
         "Not built yet",
         [
+            # From the console's code on main, 2026-12-08: the work instruction's
+            # section 7 (16 Nov) still lists excluded days, the ambiguity rate and the
+            # BLQ reply check, which have since been built (f7f2800, 398a650, 47edb57).
             "Listing queued requests in the console.",
-            "Editing station files, adding a site, using a result as a priori, "
-            "checking an ocean-loading (BLQ) reply.",
-            "The age of the GEN folder against AIUB's.",
+            "Editing station files and adding a site. Using a result as a priori is "
+            "shown as a preview only.",
+            "The age of the GEN folder: a nightly email tells the maintainer instead.",
             "Confirmed outliers leaving the published fit: waiting on the team's decision.",
-            "The ambiguity fixing rate on the Day page.",
-            'Showing days left out of a run on purpose as "excluded".',
+            "Steps after velocities (profiles, the 2-D model, figures): still MATLAB.",
             "A run with skipped steps, another RNXGRA setting or another PCF stays on the "
             "command line, with the maintainer.",
         ],
