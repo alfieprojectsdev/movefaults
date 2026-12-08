@@ -326,11 +326,15 @@ entries:
       would leave at most one MAUPRP output file (MPRXTR.f: NFIL-NFLDEL <= 1,
       where NFIL counts MAUPRP's jobs, not baselines). "1 of 1" means MAUPRP
       ran as a single job, which happens on days with few stations, so there
-      any failed baseline stops the day. The station is the one whose
-      <station><ddd>0.PZH is listed in the .DEL file.
+      any failed baseline stops the day. If the .DEL file lists a
+      <station><ddd>0.PZH, that is the station. If it lists only the
+      baseline's .PSH/.PSO, the failed line in the .SUM file names two
+      candidates, and the RINEX check below decides between them.
     remedy: >
-      Check that station's RINEX for the day (teqc +qc: start time, gaps,
-      epoch count). Unstage it for the day, by removing its link in V_RNXDIR
+      Check the station's RINEX for the day: start time, gaps, epoch count.
+      teqc +qc reads RINEX 2 (it is in ~/bin, not on the default PATH);
+      RINEX 3 files, every IGS fiducial among them, need gfzrnx. Unstage it
+      for the day, by removing its link in V_RNXDIR
       and never the archive file, then redo the day. A later
       scripts/stage_year_obs.py run whose --from/--to covers that day links the
       file again. Its --exclude drops the station over the whole range (by
