@@ -8,6 +8,8 @@ stay out of this repository, so those cases run only where
     APAR055a.m00, APAR055x.m10   Leica, one folder of the archive
     22841992.T02                 Trimble NetR9, PIVS
     ISAB201603010000a.T00        Trimble NetRS, ISAB
+    94951000.t00                 Trimble 5700 past a week rollover, MSBT (dated 1998,
+                                 recorded 2017-11-24)
 """
 
 import datetime as dt
@@ -196,6 +198,8 @@ def _sample(name):
 def _convert(tmp_path, station, names, **kw):
     raws = [_sample(n) for n in names]
     tools = _tools()
+    # A fixed today: the wall clock would hold PIVS 2011 as rollover-ambiguous from 2031.
+    kw.setdefault("today", TODAY)
     return rr.convert(
         raws, station, tmp_path / "out", tmp_path / "work", "TEST", tools, compress=False, **kw
     )
@@ -233,3 +237,107 @@ def test_a_wrong_week_is_corrected_from_the_ephemerides(tmp_path):
     (r,) = _convert(tmp_path, "ISAB", ["ISAB201603010000a.T00"], week=1876)
     assert (r.date, r.status, r.week) == ("2016-03-01", "corrected", 1886)
     assert "1876 to 1886" in r.reasons[0]
+
+
+# ------------------------------------------------- rollover, short days, STA
+
+TODAY = D(2026, 12, 8)
+
+
+def test_a_day_a_rollover_could_produce_is_held_without_year():
+    # MSBT's 5700 wrote 2017-11-24 as 1998-04-10: 1024 weeks later has passed.
+    assert rr.rollover_ambiguous(D(1998, 4, 10), TODAY)
+    assert "--year" in rr.year_problem(D(1998, 4, 10), None, TODAY)
+    # 2010 + 1024 weeks is in 2029: no receiver could have written it yet.
+    assert not rr.rollover_ambiguous(D(2010, 1, 1), TODAY)
+    assert rr.year_problem(D(2010, 1, 1), None, TODAY) is None
+
+
+def test_year_allows_one_year_either_side():
+    assert rr.year_problem(D(2017, 11, 24), 2018, TODAY) is None
+    assert rr.year_problem(D(2019, 1, 1), 2018, TODAY) is None
+    assert "--year says 2018" in rr.year_problem(D(1998, 4, 10), 2018, TODAY)
+
+
+def test_rollover_week_finds_1024_or_2048_weeks():
+    week, shift = rr.rollover_week([D(1998, 4, 10), D(1998, 4, 11)], 2018)
+    assert D(1998, 4, 10) + shift == D(2017, 11, 24)
+    assert week == rr.gps_week(D(2017, 11, 24))
+    _, shift = rr.rollover_week([D(1998, 4, 10)], 2037)
+    assert shift == 2 * rr.ROLLOVER
+    assert rr.rollover_week([D(1998, 4, 10)], 2005) is None
+    assert rr.rollover_week([], 2018) is None
+
+
+def _sta_line(name, start, end, rec, ant):
+    line = f"{name:<16}{'':6}001  {start}  {end}  {rec:<20}  {'':30}{ant:<20}"
+    assert line[27:46] == start and line[69:89].rstrip() == rec and line[121:141].rstrip() == ant
+    return line
+
+
+STA = "\n".join(
+    [
+        "TYPE 001: RENAMING OF STATIONS",
+        "MABN MABN             001  1980 01 06 00 00 00  2099 12 31 00 00 00  MABN*",
+        "TYPE 002: STATION INFORMATION",
+        _sta_line("MABN MABN", "1980 01 06 00 00 00", "2015 06 30 23 59 59",
+                  "LEICA GRX1200GGPRO", "LEIAS10         NONE"),
+        _sta_line("MABN MABN", "2015 07 01 00 00 00", "2099 12 31 00 00 00",
+                  "LEICA GR25", "LEIAR20         LEIM"),
+        _sta_line("OTHR OTHR", "1980 01 06 00 00 00", "2099 12 31 00 00 00",
+                  "TRIMBLE NETR9", "TRM59800.00     NONE"),
+        "TYPE 003: HANDLING OF STATION PROBLEMS",
+        _sta_line("MABN MABN", "1980 01 06 00 00 00", "2099 12 31 00 00 00",
+                  "NOT TYPE 002", "NOT TYPE 002"),
+    ]
+)  # fmt: skip
+
+
+def test_sta_equipment_reads_only_the_stations_type_002_rows():
+    rows = rr.read_sta_equipment(STA, "MABN")
+    assert [(r.receiver, r.antenna) for r in rows] == [
+        ("LEICA GRX1200GGPRO", "LEIAS10         NONE"),
+        ("LEICA GR25", "LEIAR20         LEIM"),
+    ]
+    assert rr.read_sta_equipment(STA, "NONE") == []
+
+
+def test_sta_entry_must_cover_the_whole_day():
+    rows = rr.read_sta_equipment(STA, "MABN")
+    assert rr.sta_entry_for(D(2015, 4, 10), rows).receiver == "LEICA GRX1200GGPRO"
+    assert rr.sta_entry_for(D(2015, 7, 1), rows).receiver == "LEICA GR25"
+    assert rr.sta_entry_for(D(1979, 1, 1), rows) is None
+
+
+def test_a_blank_sta_to_is_still_in_place():
+    # A station's current entry usually leaves TO blank (19 rows of PHSUP.STA).
+    line = _sta_line("AIRA 21742S001", "2021 01 25 01 00 00", " " * 19,
+                     "TRIMBLE ALLOY", "TRM59800.00     SCIS")  # fmt: skip
+    (row,) = rr.read_sta_equipment(f"TYPE 002: STATION INFORMATION\n{line}\n", "AIRA")
+    assert rr.sta_entry_for(D(2026, 12, 8), [row]).receiver == "TRIMBLE ALLOY"
+    assert rr.sta_entry_for(D(2021, 1, 25), [row]) is None  # starts at 01:00
+
+
+def test_header_equipment_and_antenna_comparison():
+    header = (
+        f"{'0220279495':<20}{'LEICA GRX1200GGPRO':<20}{'8.20':<20}REC # / TYPE / VERS\n"
+        f"{'00000000':<20}{'LEIAX1202GG':<20}{'':20}ANT # / TYPE\n"
+        f"{'':60}END OF HEADER\n"
+    )
+    assert rr.header_equipment(header) == ("LEICA GRX1200GGPRO", "LEIAX1202GG")
+    assert rr._same_antenna("LEIAX1202GG", "LEIAX1202GG     NONE")
+    assert not rr._same_antenna("LEIAX1202GG", "LEIAS10         NONE")
+    assert not rr._same_antenna("LEIAR20         NONE", "LEIAR20         LEIM")
+
+
+def test_a_rolled_over_receiver_is_held_then_redated_with_year(tmp_path):
+    held = _convert(tmp_path / "a", "MSBT", ["94951000.t00"])
+    assert all(r.status == "held" for r in held)
+    assert any("--year" in reason for r in held for reason in r.reasons)
+    results = _convert(tmp_path / "b", "MSBT", ["94951000.t00"], expect_year=2018)
+    by_date = {r.date: r for r in results}
+    assert by_date["2017-11-24"].status == "corrected"
+    assert "rollover" in by_date["2017-11-24"].reasons[0]
+    # the file's last epoch, alone at 00:00:00 the next day, is not a day
+    assert by_date["2017-11-25"].status == "skipped"
+    assert "not a day" in by_date["2017-11-25"].reasons[-1]
