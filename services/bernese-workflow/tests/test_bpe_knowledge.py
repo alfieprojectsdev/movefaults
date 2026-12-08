@@ -74,6 +74,21 @@ def test_message_is_pasted_as_printed() -> None:
     assert kb.lookup(cause) is not None
 
 
+@pytest.mark.parametrize("counts", ["  1 of   1", "  2 of  57"])
+def test_mprxtr_deletion_matches_whatever_the_counts(counts: str) -> None:
+    """The message as PHSUP 2026 DOY 294 printed it (2026-12-08), and with other
+    counts. That day's .PRT was cleared by the redo, so it is not a fixture."""
+    kb = load(DEFAULT_PATH)
+    cause = scan(
+        f" *** PG MPRXTR: {counts} observation files are to be deleted\n"
+        "\n"
+        " 08-DEC-2026  11:55:50  00:00:01  00:00:01  ERR MPRXTR    ERROR IN MAIN PROGRAM\n"
+    ).cause
+    assert cause is not None
+    entry = kb.lookup(cause)
+    assert entry is not None and entry.scope == "session"
+
+
 def test_atl_read_error_matches_its_source_format() -> None:
     """No capture of this one; text from GTATML.f FORMAT 901, which prints one line."""
     kb = load(DEFAULT_PATH)

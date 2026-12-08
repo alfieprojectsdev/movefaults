@@ -310,3 +310,32 @@ entries:
       observations against a median of 22,822; ALCA's file starts at 07:15
       and CODSPP rejected further spans. GPSEST in R2S_QIF stopped the session.
       Redone without ALCA the same night: FIN_20261050 written, 85 stations.
+
+  - emitter: MPRXTR
+    message: 1 of 1 observation files are to be deleted
+    scope: session
+    status: established
+    diagnosis: >
+      MAUPRP could not pre-process a baseline. In OUT/MPR_<yyyy><ddd>0.SUM its
+      OK? column is not OK (TRPL: the triple-difference solution failed) and
+      its #OBS. is 0. MPRXTR then lists that baseline's single-difference file
+      and one station's zero-difference file in OUT/MPR_<yyyy><ddd>0.DEL. The
+      PCF's MPRXTR step (NEXTJOB 301 901) is meant to delete them and form the
+      baselines again, but the program itself ends with an error first, so the
+      day fails. The station is the one whose <station><ddd>0.PZH is listed in
+      the .DEL file.
+    remedy: >
+      Check that station's RINEX for the day (teqc +qc: start time, gaps,
+      epoch count). Unstage it for the day, by removing its link in V_RNXDIR
+      and never the archive file, then redo the day. A later
+      scripts/stage_year_obs.py run over that day links the file again unless
+      the station is passed to --exclude. If the station's data looks complete,
+      do not drop it: the other station of the baseline or its a priori
+      coordinates are the next suspects, and that needs a person.
+    confirm: the day redone without the station writes FIN_*.NQ0
+    source: >
+      PHSUP 2026 DOY 294 (2026-12-08): baseline MAR2-PIMO (20 km), TRPL with 0
+      observations; MAR2's file has 40 minutes of data near 03:00, then
+      nothing until about 10:00. MAR2 is staged on only 2 days of 2026.
+      Redone without MAR2 the same day: FIN_20262940 written, 7 stations
+      (8 on DOY 293; PH stations thin out late in the year).
