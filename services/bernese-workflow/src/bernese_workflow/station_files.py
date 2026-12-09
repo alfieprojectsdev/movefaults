@@ -196,14 +196,17 @@ def blq_name_line(lines: list[str], header: int, full_names: Iterable[str] = ())
     form (1,112 headers, 2026-12-09).
     """
     code = lines[header][2:6]
+    full_names = tuple(full_names)
     below = lines[header + 1 : header + 4]
-    if len(below) < 3 or any(x.startswith(_END_TABLE) for x in below):
+    # split_lines keeps the "" after a final newline: that is the file's end.
+    at_end = header + 4 == len(lines) and below[-1:] == [""]
+    if len(below) < 3 or at_end or any(x.startswith(_END_TABLE) for x in below):
         return _CUT_SHORT
     # Fortran's A10 reads a short line as if padded with blanks.
     line = below[2].ljust(12)
     if line[3:7] == code or any(code + line[2:12] == n[:14].ljust(14) for n in full_names):
         return None
-    if line.startswith("$$") and line[3:7].strip():
+    if line.startswith("$$ ") and line[3:7].strip():
         return f"names '{line[3:7].strip()}'"
     return "is not a `$$ <name>,` line (OLMPP writes two comment lines, then the name line)"
 
@@ -216,6 +219,7 @@ def blq_status(text: str, code: str, full_names: Iterable[str] = ()) -> str:
     After a header whose name line fails, GTOCNL reads on from the line after
     the name line, so a header among the three lines below it is never seen
     (a header line duplicated by a copy-paste)."""
+    full_names = tuple(full_names)
     seen_end = False
     found_after = misindented = False
     misnamed: str | None = None

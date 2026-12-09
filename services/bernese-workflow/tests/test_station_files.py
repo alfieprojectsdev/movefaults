@@ -559,6 +559,17 @@ def test_a_header_line_duplicated_by_a_copy_is_not_read():
     assert [f.station for f in sf.check_blq(text, "X.BLQ")] == ["DAE2"]
 
 
+def test_a_block_cut_short_by_the_end_of_the_file_is_described_as_such():
+    assert sf.blq_status("  DAE2\n$$ a\n$$ b\n", "DAE2") == (
+        "the block headed on line 1 has no name line: it ends too soon"
+    )
+
+
+def test_a_name_line_without_a_blank_after_the_dollars_is_not_read_as_a_code():
+    status = sf.blq_status("  DAE2\n$$ a\n$$ b\n$$DAEJ,\n", "DAE2")
+    assert "is not a `$$ <name>,` line" in status
+
+
 def test_a_misnamed_block_beside_an_indented_one_names_both():
     text = _blq_with(_blq_block("DAE2", named="DAEJ"), [" DAE2               DAE2"])
     assert sf.blq_status(text, "DAE2").endswith("; another block is indented 1 column")

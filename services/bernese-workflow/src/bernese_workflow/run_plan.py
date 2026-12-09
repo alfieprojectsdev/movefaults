@@ -222,7 +222,8 @@ def check_station_files_for_pcf(
     ABB has no PCF variable of its own: R2S_COP copies ${V_CRDINF}.ABB beside
     the CRD (the EXAMPLE tarball ships EXAMPLE.{CRD,VEL,ABB}_REF together, and
     scripts/check_ref_coverage.py resolves it the same way). A station missing
-    from it blocks (station_files.check_abb_presence), but an ABB that cannot
+    from it is a blocking finding here (station_files.check_abb_presence), which
+    plan_from_env then scopes by the PCF's ABBUPD (scope_missing_abb); an ABB that cannot
     be read is a warning finding, not a problem: its path is inferred here,
     not named by the PCF, and a wrong inference should not refuse a run.
     """
@@ -362,9 +363,12 @@ def rxobv3_abbupd(opt_root: Path, pcf_text: str) -> tuple[str, str]:
             values.append(None)
             continue
         table, upd = _ABBREV_RE.search(text), _ABBUPD_RE.search(text)
-        if table and not (table.group(1) or "").strip():
+        path = (table.group(1) or "").strip() if table else None
+        crdinf = pcf_variable(pcf_text, "V_CRDINF")
+        same = ("$(CRDINF).ABB",) + ((f"/{crdinf}.ABB",) if crdinf else ())
+        if path == "":
             values.append("NONE")  # no abbreviation table: ABBUPD is inactive
-        elif table and not table.group(1).strip().endswith("$(CRDINF).ABB"):
+        elif path is not None and not path.upper().endswith(tuple(s.upper() for s in same)):
             values.append("OTHER")
         else:
             values.append(upd.group(1).strip().upper() if upd else None)
