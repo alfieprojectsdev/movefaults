@@ -51,7 +51,9 @@ DRY="${4:-}"
 # The nine-character IGS station IDs used by the LUZON campaign. AIRA is
 # included because the staged set carries it, even though the daily REF_*.FIX
 # files have not selected it as a constraint.
-STATIONS="AIRA00JPN ALIC00AUS DAEJ00KOR DARW00AUS MCIL00JPN PIMO00PHL PNGM00PNG"
+# DAE2 continues DAEJ at Daejeon: the IGS published DAEJ until 2026 DOY 229
+# and only DAE2 from DOY 230. Both are listed so either year range works.
+STATIONS="AIRA00JPN ALIC00AUS DAE200KOR DAEJ00KOR DARW00AUS MCIL00JPN PIMO00PHL PNGM00PNG"
 BASE="https://igs.bkg.bund.de/root_ftp/IGS/obs"
 
 die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
