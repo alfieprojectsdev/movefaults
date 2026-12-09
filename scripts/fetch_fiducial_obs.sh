@@ -11,11 +11,11 @@
 # every day outside that window has no datum to constrain it.
 #
 # WHAT THE DATUM ACTUALLY DEPENDS ON
-# The daily REF_*.FIX files name five to six of these as the constrained set --
+# The daily REF_*.FIX files name five to six of these as the constrained set:
 # ALIC, DAEJ (DAE2 from 2026 DOY 230), DARW, MCIL, PIMO, sometimes PNGM. They
-# are what ties the network
-# to ITRF. A day missing them is not a slightly worse day, it is a day whose
-# coordinates are not in the reference frame the rest of the series uses.
+# are what ties the network to ITRF. A day missing them is not a slightly
+# worse day, it is a day whose coordinates are not in the reference frame the
+# rest of the series uses.
 #
 # BASC AND CLAV ARE NOT HERE, DELIBERATELY
 # Both are PHIVOLCS-operated RINEX 3 sites and return 404 from IGS. They are
@@ -52,18 +52,23 @@ DRY="${4:-}"
 # The nine-character IGS station IDs used by the LUZON campaign. AIRA is
 # included because the staged set carries it, even though the daily REF_*.FIX
 # files have not selected it as a constraint.
-# DAE2 continues DAEJ at Daejeon: the IGS published DAEJ until 2026 DOY 229
-# and only DAE2 from DOY 230. Each is asked for only on its own side of that
-# day (see daejeon_has), so the other's certain 404 is neither a request to
-# BKG nor an outage in the summary. Fetching DAE2 does not by itself put it in
-# the datum: the campaign's STA, CRD, ABB, CLU, BLQ and ATL need a DAE2 entry,
-# and so do IGS20_R.CRD/VEL and IGS20.PSD for it to be a reference station.
+# DAE2 (23902M003) continues DAEJ (23902M002) at Daejeon. BKG has DAEJ until
+# 2026 DOY 229 and DAE2 beside it since at least 2023 (checked 2026-12-09).
+# Each is fetched only on its own side of DOY 229/230 (daejeon_has): DAEJ has
+# nothing after, and DAE2 before would put two Daejeon antennas in the datum
+# of an earlier day rerun on gps3, where DAE2 is now a reference station.
+# Fetching DAE2 does not by itself put it in the datum: the campaign's STA,
+# CRD, ABB, CLU, BLQ and ATL need a DAE2 entry, and so do IGS20_R.CRD/VEL and
+# IGS20.PSD for it to be a reference station.
 STATIONS="AIRA00JPN ALIC00AUS DAE200KOR DAEJ00KOR DARW00AUS MCIL00JPN PIMO00PHL PNGM00PNG"
 BASE="https://igs.bkg.bund.de/root_ftp/IGS/obs"
 
 die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
 
-# 0 if station $1 can have a file on day $2 of $YEAR (only DAEJ/DAE2 are gated).
+[[ $YEAR =~ ^[0-9]{4}$ ]] || die "year must be four digits, not '$YEAR'"
+[[ $FROM =~ ^[0-9]{1,3}$ && $TO =~ ^[0-9]{1,3}$ ]] || die "doy_from and doy_to must be days of the year"
+
+# 0 if station $1 is to be fetched for day $2 of $YEAR (only DAEJ/DAE2 are gated).
 daejeon_has() {
     local key=$((YEAR * 1000 + 10#$2))
     case "$1" in
