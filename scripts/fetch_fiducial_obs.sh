@@ -11,10 +11,11 @@
 # every day outside that window has no datum to constrain it.
 #
 # WHAT THE DATUM ACTUALLY DEPENDS ON
-# The daily REF_*.FIX files name five to six of these as the constrained set --
-# ALIC, DAEJ, DARW, MCIL, PIMO, sometimes PNGM. They are what ties the network
-# to ITRF. A day missing them is not a slightly worse day, it is a day whose
-# coordinates are not in the reference frame the rest of the series uses.
+# The daily REF_*.FIX files name five to six of these as the constrained set:
+# ALIC, DAEJ (DAE2 from 2026 DOY 230), DARW, MCIL, PIMO, sometimes PNGM. They
+# are what ties the network to ITRF. A day missing them is not a slightly
+# worse day, it is a day whose coordinates are not in the reference frame the
+# rest of the series uses.
 #
 # BASC AND CLAV ARE NOT HERE, DELIBERATELY
 # Both are PHIVOLCS-operated RINEX 3 sites and return 404 from IGS. They are
@@ -48,13 +49,40 @@ FROM="${2:?usage: $0 <year> <doy_from> <doy_to> [--dry-run]}"
 TO="${3:?usage: $0 <year> <doy_from> <doy_to> [--dry-run]}"
 DRY="${4:-}"
 
-# The nine-character IGS station IDs used by the LUZON campaign. AIRA is
+# The nine-character IGS station IDs fetched as fiducials. A campaign uses one
+# only if its station files (and IGS20_R) carry it; see DAE2 below. AIRA is
 # included because the staged set carries it, even though the daily REF_*.FIX
 # files have not selected it as a constraint.
-STATIONS="AIRA00JPN ALIC00AUS DAEJ00KOR DARW00AUS MCIL00JPN PIMO00PHL PNGM00PNG"
+# DAE2 (23902M003) continues DAEJ (23902M002) at Daejeon. BKG has DAEJ until
+# 2026 DOY 229 and DAE2 beside it since at least 2023 (checked 2026-12-09).
+# Each is fetched only on its own side of DOY 229/230 (fetch_on_day): DAEJ has
+# nothing after, and DAE2 before would put two Daejeon antennas in the datum
+# of an earlier day rerun on gps3, where DAE2 is now a reference station.
+# Fetching DAE2 does not by itself put it in the datum: the campaign's STA,
+# CRD, ABB, CLU, BLQ and ATL need a DAE2 entry, and so do IGS20_R.CRD/VEL and
+# IGS20.PSD for it to be a reference station.
+STATIONS="AIRA00JPN ALIC00AUS DAE200KOR DAEJ00KOR DARW00AUS MCIL00JPN PIMO00PHL PNGM00PNG"
 BASE="https://igs.bkg.bund.de/root_ftp/IGS/obs"
 
 die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
+
+[[ $YEAR =~ ^[0-9]{4}$ ]] || die "year must be four digits, not '$YEAR'"
+LAST_DOY=$(date -d "$YEAR-12-31" +%j)
+[[ $FROM =~ ^[0-9]{1,3}$ && $TO =~ ^[0-9]{1,3}$ ]] &&
+    ((10#$FROM >= 1 && 10#$FROM <= 10#$TO && 10#$TO <= 10#$LAST_DOY)) ||
+    die "doy_from and doy_to must be days of $YEAR (1-$LAST_DOY), from not after to"
+FROM=$((10#$FROM)) TO=$((10#$TO))  # 090 -> 90, as seq prints the days
+
+# 0 if station $1 is to be fetched for day $2 of $YEAR. Every station is,
+# except DAEJ and DAE2 outside their side of 2026 DOY 229/230.
+fetch_on_day() {
+    local key=$((YEAR * 1000 + 10#$2))
+    case "$1" in
+        DAEJ*) [ "$key" -le 2026229 ] ;;
+        DAE2*) [ "$key" -ge 2026230 ] ;;
+        *) return 0 ;;
+    esac
+}
 
 # shellcheck disable=SC1090,SC1091
 source "$HOME/BERN54/LOADGPS.setvar" >/dev/null 2>&1 || die "cannot source LOADGPS.setvar"
@@ -66,7 +94,12 @@ mkdir -p "$DEST" || die "cannot create $DEST"
 printf '=== fiducial RINEX 3 observations: %s DOY %s-%s ===\n' "$YEAR" "$FROM" "$TO"
 printf 'mirror : %s\n' "$BASE"
 printf 'dest   : %s\n' "$DEST"
-printf 'sites  : %s\n\n' "$STATIONS"
+printf 'sites  : %s\n' "$STATIONS"
+if [ $((YEAR * 1000 + TO)) -ge 2026230 ]; then
+    printf '         DAEJ ends at 2026 DOY 229; DAE2 replaces it from DOY 230 and is a\n'
+    printf '         datum station only where the campaign'"'"'s files carry it (PHSUP)\n'
+fi
+printf '\n'
 
 PARALLEL="${PARALLEL:-4}"
 STATE=$(mktemp -d) || die "cannot make a temp dir"
@@ -107,6 +140,7 @@ running=0
 for doy in $(seq "$FROM" "$TO"); do
     d3=$(printf '%03d' "$doy")
     for s in $STATIONS; do
+        fetch_on_day "$s" "$doy" || continue
         f="${s}_R_${YEAR}${d3}0000_01D_30S_MO.crx.gz"
         if [ "$DRY" = "--dry-run" ]; then
             [ -s "$DEST/$f" ] || printf '  would fetch %s\n' "$f"
