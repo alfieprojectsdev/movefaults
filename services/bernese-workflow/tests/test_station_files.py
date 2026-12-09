@@ -537,6 +537,19 @@ def test_without_a_datapool_scan_a_station_with_only_a_misnamed_block_blocks():
     assert next(f for f in findings if f.station == "-").detail.endswith(": XXXX")
 
 
+def test_the_name_line_is_read_as_gtocnl_reads_it():
+    """GTOCNL skips two lines whatever they hold, and its A10 read pads a short
+    line with blanks: a blank comment line is fine, and for a bare STA name
+    (`PTAG`, the PGN set) a bare `$$` name line completes the name."""
+    blank_comment = _blq_block("DAE2")
+    blank_comment[1] = ""
+    assert sf.blq_status(_blq_with(blank_comment), "DAE2") == "ok"
+    bare = _blq_block("PTAG")
+    bare[3] = "$$"
+    assert sf.blq_status(_blq_with(bare), "PTAG", ["PTAG"]) == "ok"
+    assert sf.blq_status(_blq_with(bare), "PTAG", ["PTAG 22006M005"]) != "ok"
+
+
 def test_a_block_cut_short_by_the_marker_is_described_as_such():
     text = _blq_with(_blq_block("DAE2")[:2], ["$$ END TABLE"])
     assert "is missing: the block ends before its third line" in sf.blq_status(text, "DAE2")

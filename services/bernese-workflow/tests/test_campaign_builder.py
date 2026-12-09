@@ -1,5 +1,4 @@
 """Tests for campaign file generators and LinuxBPEBackend.prepare_campaign."""
-
 from __future__ import annotations
 
 import re
@@ -50,7 +49,6 @@ STATIONS = [BOST, PBIS]
 # STA file
 # ---------------------------------------------------------------------------
 
-
 def test_sta_contains_all_station_names():
     content = generate_sta(STATIONS)
     assert "BOST" in content
@@ -80,7 +78,6 @@ def test_sta_type002_includes_receiver_and_antenna():
 # CRD file
 # ---------------------------------------------------------------------------
 
-
 def test_crd_contains_coordinates():
     content = generate_crd(STATIONS)
     # X coordinate appears (with some precision)
@@ -104,7 +101,6 @@ def test_crd_sequential_station_numbers():
 # ABB file
 # ---------------------------------------------------------------------------
 
-
 def test_abb_contains_4id_and_2id():
     content = generate_abb(STATIONS)
     assert "BOST" in content
@@ -116,7 +112,6 @@ def test_abb_contains_4id_and_2id():
 # ---------------------------------------------------------------------------
 # VEL file
 # ---------------------------------------------------------------------------
-
 
 def test_vel_contains_velocities():
     content = generate_vel(STATIONS)
@@ -133,7 +128,6 @@ def test_vel_has_datum_header():
 # CLU file
 # ---------------------------------------------------------------------------
 
-
 def test_clu_assigns_all_stations_to_cpu1():
     content = generate_clu(STATIONS)
     lines = [row for row in content.splitlines() if "BOST" in row or "PBIS" in row]
@@ -145,7 +139,6 @@ def test_clu_assigns_all_stations_to_cpu1():
 # ---------------------------------------------------------------------------
 # LinuxBPEBackend.prepare_campaign — file generation path
 # ---------------------------------------------------------------------------
-
 
 def test_prepare_campaign_generates_all_files(tmp_path):
     from bernese_workflow.backends import LinuxBPEBackend
@@ -210,10 +203,9 @@ def test_prepare_campaign_no_config_still_creates_subdirs(tmp_path):
 # SESSIONS.SES — session table (RH-003, gap #2)
 # ---------------------------------------------------------------------------
 
-
 def test_generate_sessions_ses_is_daily_template():
     text = generate_sessions_ses()
-    assert '"???0"' in text  # daily wildcard session id
+    assert '"???0"' in text                      # daily wildcard session id
     assert "LIST_OF_SESSIONS" in text
     assert '"00 00 00"' in text and '"23 59 59"' in text  # whole-day window
 
@@ -262,7 +254,6 @@ def test_stage_sessions_ses_preserves_existing(tmp_path):
 # ---------------------------------------------------------------------------
 # LinuxBPEBackend.run_continuous — two-pass logic
 # ---------------------------------------------------------------------------
-
 
 def test_run_continuous_calls_run_twice(tmp_path):
     from unittest.mock import MagicMock

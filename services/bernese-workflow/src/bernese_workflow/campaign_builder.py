@@ -6,7 +6,6 @@ responsible for writing to the correct path (STA/, CRD/ etc.).
 
 File format references: GPSDATA/CAMPAIGN54/EXAMPLE/STA/ on the T420 install.
 """
-
 from __future__ import annotations
 
 import logging
@@ -23,7 +22,6 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
-
 
 def _now_str() -> str:
     return datetime.utcnow().strftime("%d-%b-%y %H:%M").upper()
@@ -122,19 +120,12 @@ def generate_crd(
     epoch: str = "2015-01-01 00:00:00",
 ) -> str:
     """Generate Bernese 5.4 CRD coordinate file content."""
-    lines: list[str] = [
-        _CRD_HEADER.format(
-            title=title,
-            date=_now_str(),
-            ref_frame=ref_frame,
-            epoch=epoch,
-        )
-    ]
+    lines: list[str] = [_CRD_HEADER.format(
+        title=title, date=_now_str(), ref_frame=ref_frame, epoch=epoch,
+    )]
     for i, rec in enumerate(stations, start=1):
         sname = _sta_name(rec).rstrip()
-        lines.append(
-            f"  {i:3d}  {sname:<14}  {rec.x:>15.5f} {rec.y:>15.5f}  {rec.z:>15.5f}    {ref_frame[:5]}"
-        )
+        lines.append(f"  {i:3d}  {sname:<14}  {rec.x:>15.5f} {rec.y:>15.5f}  {rec.z:>15.5f}    {ref_frame[:5]}")
     return "\n".join(lines) + "\n"
 
 
@@ -185,9 +176,7 @@ def generate_vel(
     lines: list[str] = [_VEL_HEADER.format(title=title, date=_now_str(), ref_frame=ref_frame)]
     for i, rec in enumerate(stations, start=1):
         sname = _sta_name(rec).rstrip()
-        lines.append(
-            f"  {i:3d}  {sname:<14}  {rec.vx:>14.5f} {rec.vy:>14.5f}  {rec.vz:>14.5f}    {ref_frame[:5]}"
-        )
+        lines.append(f"  {i:3d}  {sname:<14}  {rec.vx:>14.5f} {rec.vy:>14.5f}  {rec.vz:>14.5f}    {ref_frame[:5]}")
     return "\n".join(lines) + "\n"
 
 
@@ -270,7 +259,6 @@ def download_blq(
 # ATX staging
 # ---------------------------------------------------------------------------
 
-
 def stage_atx(atx_source: Path, campaign_atm_dir: Path) -> Path:
     """Copy the ATX antenna file into the campaign's ATM/ directory."""
     campaign_atm_dir.mkdir(parents=True, exist_ok=True)
@@ -343,7 +331,6 @@ def stage_sessions_ses(campaign_gen_dir: Path, template: Path | None = None) -> 
 # ---------------------------------------------------------------------------
 # IGS product pre-download
 # ---------------------------------------------------------------------------
-
 
 def prefetch_igs_products(
     campaign_orb_dir: Path,

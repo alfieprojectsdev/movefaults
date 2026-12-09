@@ -1,5 +1,4 @@
 """Tests for panel_sanitizer — fixtures are verbatim PGN_WK panel lines (RH-004)."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -16,7 +15,6 @@ from bernese_workflow.panel_sanitizer import (
 # ---------------------------------------------------------------------------
 # Separator conversion (safe path)
 # ---------------------------------------------------------------------------
-
 
 def test_mixed_separator_path_converted():
     # Campaign-agnostic on purpose. This fixture previously used "${P}/SOB",
@@ -43,7 +41,6 @@ def test_no_backslash_is_unchanged():
 # Foreign absolute path — flagged, NOT converted
 # ---------------------------------------------------------------------------
 
-
 def test_drive_letter_path_flagged_not_converted():
     line = r'  "U" "C:\Bernese\GPSUSER54\"'
     res = sanitize_panel_text(line)
@@ -66,7 +63,6 @@ def test_double_backslash_drive_path_flagged():
 # ---------------------------------------------------------------------------
 # Hardcoded session / date literals — flagged
 # ---------------------------------------------------------------------------
-
 
 def test_hardcoded_session_stamp_flagged_and_separators_still_fixed():
     # This real line has BOTH: a mixed path (convert) and a frozen session (flag).
@@ -95,8 +91,8 @@ def test_comment_and_widget_lines_not_flagged():
 
 
 def test_trailing_newline_preserved():
-    assert sanitize_panel_text('A 1  "x"\n').text.endswith("\n")
-    assert not sanitize_panel_text('A 1  "x"').text.endswith("\n")
+    assert sanitize_panel_text("A 1  \"x\"\n").text.endswith("\n")
+    assert not sanitize_panel_text("A 1  \"x\"").text.endswith("\n")
 
 
 # ---------------------------------------------------------------------------
@@ -131,7 +127,6 @@ def test_multiple_dangling_pids_in_one_wait():
 # set_addneq2_maxpar (readiness task B)
 # ---------------------------------------------------------------------------
 
-
 def test_set_maxpar_rewrites_value_only():
     text = 'MAXPAR 1  "5000"\nMSG_MAXPAR 1  "Maximum number of parameters"\n'
     out, changed = set_addneq2_maxpar(text, 1580)
@@ -154,7 +149,6 @@ def test_set_maxpar_rejects_nonpositive():
 # provision_opt_dir — wire sanitizer into the copy-to-$U path
 # ---------------------------------------------------------------------------
 
-
 def test_provision_sanitizes_inp_sizes_maxpar_and_copies_scripts(tmp_path):
     gold = tmp_path / "gold"
     src = gold / "PGN_WK"
@@ -164,20 +158,20 @@ def test_provision_sanitizes_inp_sizes_maxpar_and_copies_scripts(tmp_path):
         'SESSION_TABLE 1  "${P}/${V_CAMP}\\GEN\\SESSIONS.SES"\nMAXPAR 1  "5000"\n'
     )
     # A Perl script must be copied verbatim (backslashes preserved).
-    (src / "helper.pl").write_text("$x =~ s/a\\tb/c/;\n")
+    (src / "helper.pl").write_text('$x =~ s/a\\tb/c/;\n')
 
     dest = tmp_path / "GPSUSER" / "OPT"
     report = provision_opt_dir(gold, dest, n_stations=270)  # provision from the tree root
 
     assert report.ok is True
     addneq2 = (dest / "PGN_WK" / "ADDNEQ2.INP").read_text()
-    assert '"${P}/${V_CAMP}/GEN/SESSIONS.SES"' in addneq2  # separators fixed
+    assert '"${P}/${V_CAMP}/GEN/SESSIONS.SES"' in addneq2   # separators fixed
     # MAXPAR is a CEILING and is raise-only: the panel already carries 5000,
     # which exceeds the computed 1580 (270*4+500), so it is LEFT ALONE. Lowering
     # it would undo a value someone raised deliberately against an observed
     # ADDNEQ2 overflow — exactly what the real PAGENET panel's 10000 records.
     assert 'MAXPAR 1  "5000"' in addneq2
-    assert (dest / "PGN_WK" / "helper.pl").read_text() == "$x =~ s/a\\tb/c/;\n"  # verbatim
+    assert (dest / "PGN_WK" / "helper.pl").read_text() == '$x =~ s/a\\tb/c/;\n'  # verbatim
 
 
 def test_provision_strict_refuses_dirty_panel(tmp_path):
@@ -194,8 +188,8 @@ def test_provision_strict_is_atomic_no_partial_write(tmp_path):
     """A clean panel ordered before a dirty one must NOT be written when strict aborts."""
     src = tmp_path / "gold"
     src.mkdir()
-    (src / "AAA_clean.INP").write_text('RADIO 1  "SAVED"\n')  # sorts first, clean
-    (src / "ZZZ_dirty.INP").write_text('SESSION_YEAR 1  "2026"\n')  # sorts last, dirty
+    (src / "AAA_clean.INP").write_text('RADIO 1  "SAVED"\n')          # sorts first, clean
+    (src / "ZZZ_dirty.INP").write_text('SESSION_YEAR 1  "2026"\n')    # sorts last, dirty
 
     dest = tmp_path / "OPT"
     with pytest.raises(ValueError, match="unresolved hazards"):
@@ -273,7 +267,8 @@ def test_hardcoded_campaign_under_P_is_flagged(tmp_path):
     the panel reported clean, so the foreign campaign reached $U silently.
     """
     result = sanitize_panel_text(
-        'ACTIVE_CAMPAIGN 1  "${P}/SOB"\nSESSION_TABLE 1  "${P}/SOB\\GEN\\SESSIONS.SES"\n'
+        'ACTIVE_CAMPAIGN 1  "${P}/SOB"\n'
+        'SESSION_TABLE 1  "${P}/SOB\\GEN\\SESSIONS.SES"\n'
     )
     kinds = [w.kind for w in result.warnings]
     assert kinds.count("hardcoded_campaign") == 2
@@ -283,7 +278,9 @@ def test_hardcoded_campaign_under_P_is_flagged(tmp_path):
 def test_campaign_variables_are_not_flagged(tmp_path):
     """A panel referring to $P generically, or via a variable, is fine."""
     result = sanitize_panel_text(
-        'DATAPOOL 1  "${P}"\nCAMPAIGN 1  "${P}/${V_CAMP}"\nOTHER 1  "${D}/PGN"\n'
+        'DATAPOOL 1  "${P}"\n'
+        'CAMPAIGN 1  "${P}/${V_CAMP}"\n'
+        'OTHER 1  "${D}/PGN"\n'
     )
     assert not [w for w in result.warnings if w.kind == "hardcoded_campaign"]
 
@@ -337,15 +334,12 @@ def test_clean_columnar_pcf_reports_nothing():
 
 def test_variable_table_rows_are_not_read_as_dependencies():
     """A PCF's variable and parameter tables must not be parsed as process rows."""
-    with_tables = (
-        _PCF_COLUMNAR
-        + """
+    with_tables = _PCF_COLUMNAR + """
 PID USER         PASSWORD PARAM1   PARAM2
 201                       $201
 VARIABLE DESCRIPTION                              DEFAULT
 V_CLU    Maximum number of stations per cluster    10
 """
-    )
     pids = sorted(x.pid for x in find_dangling_waits(with_tables))
     assert pids == ["000", "111", "522"], pids
 
@@ -372,16 +366,13 @@ def test_dangling_jumps_in_keyword_dialect():
 
 def test_dangling_jumps_in_the_52_special_actions_table():
     """5.2 keeps jumps in a second table; PARALLEL names its source as $PID."""
-    pcf = (
-        _PCF_COLUMNAR
-        + """
+    pcf = _PCF_COLUMNAR + """
 PID USER         PASSWORD PARAM1   PARAM2
 113                       PARALLEL $111
 599                       NEXTJOB  101 700
 """
-    )
     r = find_dangling_jumps(pcf)
-    assert r.checked == 5  # 3 targets + the 2 rows' own PIDs (113, 599)
+    assert r.checked == 5          # 3 targets + the 2 rows' own PIDs (113, 599)
     assert [(d.keyword, d.pid) for d in r.dangling] == [("PARALLEL", "111"), ("NEXTJOB", "700")]
 
 
@@ -391,26 +382,20 @@ def test_special_actions_rows_do_not_define_processes():
     If process 111 is deleted but its parameter row is left behind, a jump to
     it must still be reported -- and so must the WAIT on it.
     """
-    pcf = (
-        _PCF_COLUMNAR
-        + """
+    pcf = _PCF_COLUMNAR + """
 PID USER         PASSWORD PARAM1   PARAM2
 111                       $111
 113                       PARALLEL $111
 """
-    )
     assert [d.pid for d in find_dangling_jumps(pcf).dangling] == ["111"]
     assert "111" in {d.pid for d in find_dangling_waits(pcf)}
 
 
 def test_special_action_on_an_undefined_process_is_dangling():
-    pcf = (
-        _PCF_COLUMNAR
-        + """
+    pcf = _PCF_COLUMNAR + """
 PID USER         PASSWORD PARAM1   PARAM2
 514                       NEXTJOB  101
 """
-    )
     r = find_dangling_jumps(pcf)
     assert [(d.keyword, d.pid) for d in r.dangling] == [("NEXTJOB", "514")]
 
@@ -421,7 +406,7 @@ def test_malformed_jump_targets_are_reported_not_skipped(target):
     pcf = f"001  R2S_COP  NO_OPT  CPU=ANY; NEXTJOB={target}\n"
     r = find_dangling_jumps(pcf)
     assert r.checked == 1
-    assert [d.pid for d in r.dangling] == [target]  # verbatim, as findPID reads it
+    assert [d.pid for d in r.dangling] == [target]   # verbatim, as findPID reads it
 
 
 def test_placeholder_and_empty_jump_lists_are_not_references():
@@ -441,13 +426,10 @@ def test_placeholder_and_empty_jump_lists_are_not_references():
 
 
 def test_special_action_with_user_column_filled_is_read():
-    pcf = (
-        _PCF_COLUMNAR
-        + """
+    pcf = _PCF_COLUMNAR + """
 PID USER         PASSWORD PARAM1   PARAM2
 113 someone      secret   PARALLEL $700
 """
-    )
     assert [d.pid for d in find_dangling_jumps(pcf).dangling] == ["700"]
 
 
@@ -499,7 +481,8 @@ def test_52_parallel_without_its_label_row_is_dangling():
 def test_52_parallel_before_its_label_row_is_dangling():
     """The label is matched against rows already read, so order matters."""
     pcf = _PCF_52_PROCS + (
-        "211                       PARALLEL $201\n201                       $201\n"
+        "211                       PARALLEL $201\n"
+        "201                       $201\n"
     )
     assert [(d.keyword, d.pid) for d in find_dangling_jumps(pcf).dangling] == [("PARALLEL", "201")]
 
@@ -507,7 +490,8 @@ def test_52_parallel_before_its_label_row_is_dangling():
 def test_52_parallel_reads_param2_only():
     """BSW stops reading a PARALLEL row after PARAM2; later columns are not targets."""
     pcf = _PCF_52_PROCS + (
-        "201                       $201\n211                       PARALLEL $201     V_X\n"
+        "201                       $201\n"
+        "211                       PARALLEL $201     V_X\n"
     )
     r = find_dangling_jumps(pcf)
     assert r.dangling == [] and r.checked == 2
@@ -515,17 +499,17 @@ def test_52_parallel_reads_param2_only():
 
 def test_52_keyword_outside_param1_is_reported_not_skipped():
     """A misaligned row is not a jump to BSW; it must not pass as a clean one."""
-    pcf = _PCF_52_PROCS + ("201                       $201\n211 PARALLEL $201\n")
+    pcf = _PCF_52_PROCS + (
+        "201                       $201\n"
+        "211 PARALLEL $201\n"
+    )
     assert [d.keyword for d in find_dangling_jumps(pcf).dangling] == ["PARALLEL"]
 
 
-@pytest.mark.parametrize(
-    "line",
-    [
-        "331  RES_SUM   R2S_GEN   CPU=ANY; NEXTJOB=$301",
-        "322  GPSEDT_P  R2S_EDT   CPU=ANY; PARALLEL=$301",
-    ],
-)
+@pytest.mark.parametrize("line", [
+    "331  RES_SUM   R2S_GEN   CPU=ANY; NEXTJOB=$301",
+    "322  GPSEDT_P  R2S_EDT   CPU=ANY; PARALLEL=$301",
+])
 def test_keyword_dollar_target_is_not_a_pid(line):
     """findPID compares the token verbatim: `$301` is not PID 301."""
     pcf = "301  INIT_BSL  NO_OPT    CPU=ANY\n" + line + "\n"

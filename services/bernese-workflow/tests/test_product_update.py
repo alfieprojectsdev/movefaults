@@ -29,7 +29,9 @@ def names(day: dt.date) -> list[tuple[str, str]]:
 
 
 def mirror(*days: dt.date):
-    urls = {f"{pu.MIRROR}/CODE/{d.year}/{name}": GOOD for d in days for _, name in names(d)}
+    urls = {
+        f"{pu.MIRROR}/CODE/{d.year}/{name}": GOOD for d in days for _, name in names(d)
+    }
 
     def get(url: str) -> bytes:
         if url not in urls:
@@ -149,9 +151,7 @@ def test_dry_run_writes_nothing_and_asks_the_mirror_nothing(tmp_path: Path) -> N
 def test_range_reports_the_latest_complete_day(tmp_path: Path) -> None:
     next_day = DAY + dt.timedelta(days=1)
     result = Result()
-    pu.fetch_range(
-        DAY, next_day + dt.timedelta(days=1), tmp_path, result, get=mirror(DAY, next_day)
-    )
+    pu.fetch_range(DAY, next_day + dt.timedelta(days=1), tmp_path, result, get=mirror(DAY, next_day))
     assert result.latest_complete == "2026 DOY 294"
 
 
@@ -193,9 +193,7 @@ def test_a_file_the_mirror_lacks_is_listed_not_dropped(tmp_path: Path) -> None:
     assert all(e["not_on_mirror"] and not e["out_of_date"] for e in out)
 
 
-def test_a_head_without_a_length_is_an_error_not_a_difference(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_head_without_a_length_is_an_error_not_a_difference(monkeypatch: pytest.MonkeyPatch) -> None:
     class Response:
         headers: dict[str, str] = {}
 

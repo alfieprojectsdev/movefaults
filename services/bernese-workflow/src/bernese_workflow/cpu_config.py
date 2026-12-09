@@ -11,7 +11,6 @@ This is the ``USER.CPU`` half of the 502 GPSCLU_P bottleneck fix; the other half
 (final-solution clustering, ``V_CLUFIN``) is exposed via ``PCFContext`` but its
 optimal value is empirical and needs the R740 (BRN-001) to tune — see the ticket.
 """
-
 from __future__ import annotations
 
 import re
@@ -49,7 +48,9 @@ def compute_maxjobs(
 #   "localhost" "<command>" "<speed>" "<maxjobs>" "<jobs>" "<wait>"
 # Group 2 is the maxjobs integer. The command field uses single quotes internally,
 # so "[^"]*" safely spans it. Anchored per-line; never matches MSG_/comment lines.
-_CPU_MAXJOBS_RE = re.compile(r'^(\s*"localhost"\s+"[^"]*"\s+"[^"]*"\s+")(\d+)(")', re.MULTILINE)
+_CPU_MAXJOBS_RE = re.compile(
+    r'^(\s*"localhost"\s+"[^"]*"\s+"[^"]*"\s+")(\d+)(")', re.MULTILINE
+)
 
 
 def set_user_cpu_maxjobs(text: str, maxjobs: int) -> tuple[str, bool]:
@@ -60,5 +61,7 @@ def set_user_cpu_maxjobs(text: str, maxjobs: int) -> tuple[str, bool]:
     """
     if maxjobs < 1:
         raise ValueError(f"maxjobs must be >= 1, got {maxjobs}")
-    new_text, n = _CPU_MAXJOBS_RE.subn(lambda m: f"{m.group(1)}{maxjobs}{m.group(3)}", text)
+    new_text, n = _CPU_MAXJOBS_RE.subn(
+        lambda m: f"{m.group(1)}{maxjobs}{m.group(3)}", text
+    )
     return new_text, n > 0

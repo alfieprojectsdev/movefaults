@@ -124,7 +124,9 @@ def _read_mail_conf(path: Path) -> dict[str, str]:
 
 def _address(text: object, where: str) -> str:
     if not (
-        isinstance(text, str) and "@" in text and not any(c.isspace() or ord(c) < 32 for c in text)
+        isinstance(text, str)
+        and "@" in text
+        and not any(c.isspace() or ord(c) < 32 for c in text)
     ):
         raise ConfigError(f"{where} is not an email address")
     return text
@@ -150,14 +152,10 @@ def load_config(path: Path = DEFAULT_CONFIG) -> Config:
     }
     # Cron doesn't source LOADGPS.setvar, so $S alone would silently lose every ledger.
     try:
-        limits = {
-            k: float(raw.get(k, d))
-            for k, d in (("progress_hours", 6), ("stall_minutes", 120), ("worker_down_minutes", 10))
-        }
+        limits = {k: float(raw.get(k, d)) for k, d in
+                  (("progress_hours", 6), ("stall_minutes", 120), ("worker_down_minutes", 10))}
     except (TypeError, ValueError) as exc:
-        raise ConfigError(
-            f"{path}: progress_hours, stall_minutes and worker_down_minutes must be numbers"
-        ) from exc
+        raise ConfigError(f"{path}: progress_hours, stall_minutes and worker_down_minutes must be numbers") from exc
     savedisk = raw.get("savedisk") or os.environ.get("S") or Path.home() / "GPSDATA/SAVEDISK"
     return Config(
         mail=mail,
@@ -688,7 +686,9 @@ class Notifier:
             f"Not running since at least {_when(since)}.",
             "A person must look: sudo systemctl status bernese-worker",
         ]
-        mail = Mail(to, f"{SUBJECT_PREFIX} The run worker is down", self._body(lines, missing))
+        mail = Mail(
+            to, f"{SUBJECT_PREFIX} The run worker is down", self._body(lines, missing)
+        )
         self._record(mail, rec, sent=True)
 
     def _halted(self) -> None:
@@ -707,9 +707,7 @@ class Notifier:
         mail = Mail(
             to,
             f"{SUBJECT_PREFIX} The run worker has halted",
-            self._body(
-                ["The worker will claim no new run until this is cleared.", "", text], missing
-            ),
+            self._body(["The worker will claim no new run until this is cleared.", "", text], missing),
         )
         self._record(mail, self.state, halted=digest)
 
@@ -734,9 +732,7 @@ class Notifier:
             lines += ["Not on the mirror, later than expected:", *status["late"], ""]
         stale = [e for e in status.get("config", []) if e.get("out_of_date")]
         if stale:
-            lines += [
-                "These differ from AIUB's. Nothing was changed: updating them changes results."
-            ]
+            lines += ["These differ from AIUB's. Nothing was changed: updating them changes results."]
             lines += [
                 f"{e['file']}: here {e.get('local_size')} bytes, {e.get('local_date')}; "
                 f"AIUB {e.get('aiub_size')} bytes, {e.get('aiub_date')}"
@@ -765,9 +761,7 @@ class Notifier:
         if self.state.get("products") == digest:
             return
         to, _ = self._to()
-        mail = Mail(
-            to, f"{SUBJECT_PREFIX} Bernese products and reference files", "\n".join(lines) + "\n"
-        )
+        mail = Mail(to, f"{SUBJECT_PREFIX} Bernese products and reference files", "\n".join(lines) + "\n")
         self._record(mail, self.state, products=digest)
 
     # --- runs started directly --------------------------------------------------------
@@ -801,9 +795,7 @@ class Notifier:
                 for e in t.failed:
                     body += f"\nDOY {e['doy']:03d}: {e.get('error', '')}\n  {e.get('note', '')}\n"
                 self._record(
-                    Mail(to, f"{SUBJECT_PREFIX} {what}: direct run {outcome}", body),
-                    rec,
-                    ended=True,
+                    Mail(to, f"{SUBJECT_PREFIX} {what}: direct run {outcome}", body), rec, ended=True
                 )
                 continue
             if not self._alive(start):
@@ -813,11 +805,7 @@ class Notifier:
                 )
                 continue
             self._stuck(
-                rec,
-                to,
-                mtime,
-                f"The direct run {what}, run {run},",
-                f"{what}: direct run looks stuck",
+                rec, to, mtime, f"The direct run {what}, run {run},", f"{what}: direct run looks stuck"
             )
             last = dt.datetime.fromisoformat(rec["progress"])
             if (now - last).total_seconds() >= self.cfg.progress_hours * 3600:
@@ -875,18 +863,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"bernese-notify: no address on file for {', '.join(missing)}", file=sys.stderr)
             return 2
         try:
-            send(
-                Mail(
-                    to,
-                    f"{SUBJECT_PREFIX} Test message",
-                    "If you can read this, run emails reach you.\n",
-                )
-            )
+            send(Mail(to, f"{SUBJECT_PREFIX} Test message", "If you can read this, run emails reach you.\n"))
         except (OSError, smtplib.SMTPException, PartialDelivery) as exc:
-            print(
-                f"bernese-notify: the test message failed: {type(exc).__name__}: {exc}",
-                file=sys.stderr,
-            )
+            print(f"bernese-notify: the test message failed: {type(exc).__name__}: {exc}", file=sys.stderr)
             return 1
         print(f"sent to {', '.join(to)}")
         return 0

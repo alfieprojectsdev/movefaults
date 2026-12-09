@@ -1,5 +1,4 @@
 """Tests for codspp_qc — fixtures are verbatim CODSPP SPP_*.OUT excerpts (RH-005)."""
-
 from __future__ import annotations
 
 import pytest
@@ -43,7 +42,6 @@ _REAL_SUMMARY = """\
 # parse_codspp_output
 # ---------------------------------------------------------------------------
 
-
 def test_parse_real_cluster():
     st = parse_codspp_output(_REAL_CLUSTER)
     assert st.station == "CUSV"
@@ -72,24 +70,21 @@ def test_parse_truncated_is_all_none_no_crash():
 # classify_codspp
 # ---------------------------------------------------------------------------
 
-
 def test_classify_real_station_ok():
     assert classify_codspp(parse_codspp_output(_REAL_CLUSTER)) == "ok"
 
 
 def test_classify_bad_apriori():
     # high RMS + large shift → seed coords wrong, auto-fixable.
-    st = CodsppStation(
-        "BADA", rms_unit_weight_m=5.0, bad_obs_pct=2.0, used_obs=1000, dx=3.0, dy=0.0, dz=0.0
-    )
+    st = CodsppStation("BADA", rms_unit_weight_m=5.0, bad_obs_pct=2.0,
+                       used_obs=1000, dx=3.0, dy=0.0, dz=0.0)
     assert classify_codspp(st) == "bad_apriori"
 
 
 def test_classify_bad_obs():
     # high RMS + small shift → data problem, needs a human.
-    st = CodsppStation(
-        "BOBS", rms_unit_weight_m=5.0, bad_obs_pct=9.0, used_obs=1000, dx=0.1, dy=0.1, dz=0.1
-    )
+    st = CodsppStation("BOBS", rms_unit_weight_m=5.0, bad_obs_pct=9.0,
+                       used_obs=1000, dx=0.1, dy=0.1, dz=0.1)
     assert classify_codspp(st) == "bad_obs"
 
 
@@ -107,7 +102,6 @@ def test_classify_threshold_tunable():
 # ---------------------------------------------------------------------------
 # parse_codxtr_summary
 # ---------------------------------------------------------------------------
-
 
 def test_parse_codxtr_summary():
     s = parse_codxtr_summary(_REAL_SUMMARY)

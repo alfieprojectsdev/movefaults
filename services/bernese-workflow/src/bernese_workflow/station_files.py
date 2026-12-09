@@ -186,10 +186,11 @@ def blq_name_line(lines: list[str], header: int, full_names: Iterable[str] = ())
     form (1,112 headers, 2026-12-09).
     """
     code = lines[header][2:6]
-    line = lines[header + 3] if header + 3 < len(lines) else ""
     below = lines[header + 1 : header + 4]
-    if len(below) < 3 or any(x.startswith(_END_TABLE) or not x.strip() for x in below):
+    if len(below) < 3 or any(x.startswith(_END_TABLE) for x in below):
         return "is missing: the block ends before its third line"
+    # Fortran's A10 reads a short line as if padded with blanks.
+    line = below[2].ljust(12)
     if line[3:7] == code or any(code + line[2:12] == n[:14].ljust(14) for n in full_names):
         return None
     if line.startswith("$$") and line[3:7].strip():
@@ -856,7 +857,7 @@ def check_station_files(
     # Misnamed blocks for codes outside the STA cannot affect this campaign:
     # one warning for all of them, as check_atl_presence gathers its stations.
     other = sorted({f.station for f in out if f.kind == "blq_name_line" and f.station not in names})
-    if other:
+    if other and names:  # no STA rows read: sta_empty says so, and nothing is "outside" it
         label = blq[0] if blq else "BLQ"
         out = [f for f in out if not (f.kind == "blq_name_line" and f.station not in names)]
         out.append(
@@ -947,6 +948,9 @@ def main(argv: list[str] | None = None) -> int:
     if coverage is not None:
         checked.append(f"RINEX in {args.rinex_dir} ({len(coverage.stations)} stations)")
     print(f"checked: {', '.join(checked)}")
+    if args.abb:
+        print("ABB: a missing line is a problem, as RXOBV3 with ABBUPD ERROR (R2S_GEN) stops on "
+              "it; `bernese-run-year --plan` reads ABBUPD from the PCF")  # fmt: skip
     blocking = [f for f in findings if f.blocking]
     for f in findings:
         print(f"  {'PROBLEM' if f.blocking else 'WARNING'}: {f}")

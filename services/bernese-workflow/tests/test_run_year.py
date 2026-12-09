@@ -913,6 +913,26 @@ def test_a_missing_abb_line_blocks_only_where_rxobv3_stops_on_it(
     assert ("plan" not in seen) == refused
 
 
+@pytest.mark.parametrize(
+    ("inp", "state"),
+    [
+        ('ABBREV 1  "./DUMMY/STA/$(CRDINF).ABB"\nABBUPD 1  "ERROR"\n', "ERROR"),
+        ('ABBREV 1  "./DUMMY/STA/$(CRDINF).ABB"\nABBUPD 1  "UPDATE+"\n', "UPDATE"),
+        ('ABBREV 1  ""\nABBUPD 1  "ERROR"\n', "none"),  # ABBUPD inactive
+        ('ABBREV 1  "./DUMMY/STA/$(ABBINF).ABB"\nABBUPD 1  "ERROR"\n', "other"),
+        ('ABBREV 1  "./DUMMY/STA/$(CRDINF).ABB"\n', "unknown"),
+    ],
+)
+def test_rxobv3_abbupd_reads_the_panel_as_rxobv3_does(tmp_path, inp, state) -> None:
+    from bernese_workflow.run_plan import rxobv3_abbupd
+
+    (tmp_path / "R2S_GEN").mkdir()
+    (tmp_path / "R2S_GEN" / "RXOBV3.INP").write_text(inp)
+    pcf = "PID  SCRIPT    OPT_DIR\n221  RXOBV3AP  R2S_GEN   CPU=ANY\nVARIABLE\n"
+    assert rxobv3_abbupd(tmp_path, pcf) == (state, "R2S_GEN")
+    assert rxobv3_abbupd(tmp_path, "PID  SCRIPT\nVARIABLE\n") == ("none", "")
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="fcntl locks are POSIX")
 def test_an_unreadable_abb_warns_and_the_run_goes_ahead(cli_env, monkeypatch, capsys) -> None:
     """An ABB that cannot be read only warns: run_plan infers its path from

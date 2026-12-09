@@ -1,5 +1,4 @@
 """Tests for the pre-BPE RINEX header validator (BRN-006)."""
-
 from __future__ import annotations
 
 import datetime as dt
@@ -29,7 +28,6 @@ from bernese_workflow.rinex_header_validator import (
 # ---------------------------------------------------------------------------
 # Minimal RINEX 2 observation header (80-col fixed width)
 # ---------------------------------------------------------------------------
-
 
 def _rinex2_obs(
     marker: str = "BOST",
@@ -63,7 +61,6 @@ def _write_rinex(tmp_path: Path, filename: str, content: str) -> Path:
 # ---------------------------------------------------------------------------
 # Minimal Bernese STA TYPE 002 content
 # ---------------------------------------------------------------------------
-
 
 def _make_sta_content(stations: list[dict]) -> str:
     """Generate minimal STA file content for TYPE 002 only."""
@@ -108,7 +105,6 @@ def _make_sta_content(stations: list[dict]) -> str:
 # RINEX header parsing
 # ---------------------------------------------------------------------------
 
-
 def test_parse_rinex_headers_extracts_rec_and_ant(tmp_path):
     _write_rinex(tmp_path, "BOST001a.23o", _rinex2_obs("BOST", "LEICA GR50", "LEIAR20      NONE"))
     result = _parse_rinex_headers(tmp_path)
@@ -135,9 +131,7 @@ def test_parse_rinex_headers_skips_non_rinex(tmp_path):
 
 def test_parse_rinex_headers_multiple_stations(tmp_path):
     _write_rinex(tmp_path, "BOST001a.23o", _rinex2_obs("BOST", "LEICA GR50", "LEIAR20      NONE"))
-    _write_rinex(
-        tmp_path, "PBIS001a.23o", _rinex2_obs("PBIS", "TRIMBLE NETR9", "TRM57971.00  NONE")
-    )
+    _write_rinex(tmp_path, "PBIS001a.23o", _rinex2_obs("PBIS", "TRIMBLE NETR9", "TRM57971.00  NONE"))
     result = _parse_rinex_headers(tmp_path)
     assert "BOST" in result
     assert "PBIS" in result
@@ -164,15 +158,12 @@ def test_parse_rinex_headers_detects_bernese_rxo(tmp_path):
 # STA TYPE 002 parsing
 # ---------------------------------------------------------------------------
 
-
 def test_parse_sta_type002_extracts_receiver_and_antenna(tmp_path):
     sta = tmp_path / "TEST.STA"
     sta.write_text(
-        _make_sta_content(
-            [
-                {"name": "BOST", "receiver": "LEICA GR50", "antenna": "LEIAR20"},
-            ]
-        ),
+        _make_sta_content([
+            {"name": "BOST", "receiver": "LEICA GR50", "antenna": "LEIAR20"},
+        ]),
         encoding="ascii",
     )
     result = _parse_sta_type002(sta)
@@ -184,12 +175,10 @@ def test_parse_sta_type002_extracts_receiver_and_antenna(tmp_path):
 def test_parse_sta_type002_multiple_stations(tmp_path):
     sta = tmp_path / "TEST.STA"
     sta.write_text(
-        _make_sta_content(
-            [
-                {"name": "BOST", "receiver": "LEICA GR50", "antenna": "LEIAR20"},
-                {"name": "PBIS", "receiver": "LEICA GR50", "antenna": "LEIAR20"},
-            ]
-        ),
+        _make_sta_content([
+            {"name": "BOST", "receiver": "LEICA GR50", "antenna": "LEIAR20"},
+            {"name": "PBIS", "receiver": "LEICA GR50", "antenna": "LEIAR20"},
+        ]),
         encoding="ascii",
     )
     result = _parse_sta_type002(sta)
@@ -204,7 +193,6 @@ def test_parse_sta_type002_missing_file_raises(tmp_path):
 # ---------------------------------------------------------------------------
 # Antenna type comparison
 # ---------------------------------------------------------------------------
-
 
 def test_ant_types_match_exact():
     assert _ant_types_match("LEIAR20      NONE", "LEIAR20      NONE")
@@ -227,7 +215,6 @@ def test_ant_types_match_both_empty():
 # ATX parsing
 # ---------------------------------------------------------------------------
 
-
 def test_parse_atx_antenna_types(tmp_path):
     atx = tmp_path / "igs14.atx"
     atx.write_text(
@@ -247,7 +234,6 @@ def test_parse_atx_antenna_types(tmp_path):
 # ---------------------------------------------------------------------------
 # Full validation — matching case
 # ---------------------------------------------------------------------------
-
 
 def test_validate_matching_headers(tmp_path):
     raw_dir = tmp_path / "RAW"
@@ -269,7 +255,6 @@ def test_validate_matching_headers(tmp_path):
 # ---------------------------------------------------------------------------
 # Full validation — mismatch cases
 # ---------------------------------------------------------------------------
-
 
 def test_validate_receiver_mismatch(tmp_path):
     raw_dir = tmp_path / "RAW"
@@ -340,16 +325,15 @@ def test_validate_missing_from_raw_is_warning_not_error(tmp_path):
     raw_dir = tmp_path / "RAW"
     raw_dir.mkdir()
     # PGOO has data; BOST is in the STA but absent from this session.
-    _write_rinex(raw_dir, "pgoo0010.24o", _rinex2_obs("PGOO", "LEICA GR50", "LEIAR20      NONE"))
+    _write_rinex(raw_dir, "pgoo0010.24o",
+                 _rinex2_obs("PGOO", "LEICA GR50", "LEIAR20      NONE"))
 
     sta = tmp_path / "TEST.STA"
     sta.write_text(
-        _make_sta_content(
-            [
-                {"name": "PGOO", "receiver": "LEICA GR50", "antenna": "LEIAR20"},
-                {"name": "BOST", "receiver": "LEICA GR50", "antenna": "LEIAR20"},
-            ]
-        ),
+        _make_sta_content([
+            {"name": "PGOO", "receiver": "LEICA GR50", "antenna": "LEIAR20"},
+            {"name": "BOST", "receiver": "LEICA GR50", "antenna": "LEIAR20"},
+        ]),
         encoding="ascii",
     )
 
@@ -416,7 +400,6 @@ def test_validate_atx_no_substring_false_positive(tmp_path):
 # ValidationError formatting
 # ---------------------------------------------------------------------------
 
-
 def test_validation_error_message_contains_station_and_field():
     report = ValidationReport(
         mismatches=[Mismatch("BOST", "receiver", "TRIMBLE NETR9", "LEICA GR50")],
@@ -432,7 +415,6 @@ def test_validation_error_message_contains_station_and_field():
 # ---------------------------------------------------------------------------
 # LinuxBPEBackend.run() pre-flight integration
 # ---------------------------------------------------------------------------
-
 
 def test_linux_bpe_run_raises_validation_error_on_mismatch(tmp_path):
     from bernese_workflow.backends import LinuxBPEBackend
@@ -491,7 +473,9 @@ def test_a_header_mismatch_refuses_by_default(tmp_path):
 
 
 def test_an_allowed_header_mismatch_is_logged_and_does_not_refuse(tmp_path, caplog):
-    backend = _backend_with_mismatch(tmp_path, tmp_path / "DATAPOOL", allow_header_mismatches=True)
+    backend = _backend_with_mismatch(
+        tmp_path, tmp_path / "DATAPOOL", allow_header_mismatches=True
+    )
     with caplog.at_level("WARNING", logger="bernese_workflow.backends"):
         backend._preflight_rinex("TESTCAMP", 2023, "0100")
     assert "BOST" in caplog.text
@@ -499,7 +483,9 @@ def test_an_allowed_header_mismatch_is_logged_and_does_not_refuse(tmp_path, capl
 
 
 def test_allowing_mismatches_still_refuses_a_session_with_no_rinex(tmp_path):
-    backend = _backend_with_mismatch(tmp_path, tmp_path / "DATAPOOL", allow_header_mismatches=True)
+    backend = _backend_with_mismatch(
+        tmp_path, tmp_path / "DATAPOOL", allow_header_mismatches=True
+    )
     with pytest.raises(ValidationError):
         backend._preflight_rinex("TESTCAMP", 2023, "0200")
 
@@ -527,7 +513,6 @@ def test_linux_bpe_run_skips_check_when_raw_missing(tmp_path):
 # ---------------------------------------------------------------------------
 # Per-session filtering + non-vacuous guard (gaps #1, #12)
 # ---------------------------------------------------------------------------
-
 
 def test_parse_rinex_headers_filters_by_session(tmp_path):
     """A multi-day source dir yields only the requested session's stations."""
@@ -664,7 +649,9 @@ def test_linux_bpe_datapool_source_empty_for_session_raises(tmp_path):
     campaign_path = tmp_path / "GPSDATA" / "PAGENET"
     sta_dir = campaign_path / "STA"
     sta_dir.mkdir(parents=True)
-    (sta_dir / "PAGENET.STA").write_text(_make_sta_content([{"name": "BOST"}]), encoding="ascii")
+    (sta_dir / "PAGENET.STA").write_text(
+        _make_sta_content([{"name": "BOST"}]), encoding="ascii"
+    )
 
     backend = LinuxBPEBackend(
         bernese_root=tmp_path / "BERN54",
@@ -875,8 +862,8 @@ def test_is_rinex_obs_rejects_non_observation_files(name):
         ("GFCN0100.23D.Z", "GFCN0100.23D"),
         ("CUSV00THA_R_20260860000_01D_30S_MO.crx.gz", "CUSV00THA_R_20260860000_01D_30S_MO.crx"),
         ("PGSN00PHL_R_20240010000_01D_30S_MO.rnx.gz", "PGSN00PHL_R_20240010000_01D_30S_MO.rnx"),
-        ("pgsn0010.24o", "pgsn0010.24o"),  # nothing to strip
-        ("weird.24o.gz.Z", "weird.24o"),  # right-to-left, repeatedly
+        ("pgsn0010.24o", "pgsn0010.24o"),          # nothing to strip
+        ("weird.24o.gz.Z", "weird.24o"),           # right-to-left, repeatedly
         ("noextension", "noextension"),
     ],
 )
@@ -946,8 +933,8 @@ def test_open_rinex_text_early_exit_on_dot_z_is_not_an_error(tmp_path):
     p.write_bytes(_lzw_compress_small(body.encode("ascii")))
 
     with _open_rinex_text(p) as fh:
-        first = next(iter(fh))  # read ONE line, then abandon the stream
-    assert "RINEX VERSION" in first  # context exit must not raise
+        first = next(iter(fh))          # read ONE line, then abandon the stream
+    assert "RINEX VERSION" in first     # context exit must not raise
 
 
 # --- the header parser, end to end ------------------------------------------
@@ -963,7 +950,9 @@ def test_parse_rinex_headers_reads_compressed_and_hatanaka(tmp_path):
     with _gzip.open(src / "pbbb0010.24d.gz", "wt", encoding="ascii") as fh:
         fh.write(_crinex(_rinex2_obs("PBBB")))
 
-    (src / "pccc0010.24o.Z").write_bytes(_lzw_compress_small(_rinex2_obs("PCCC").encode("ascii")))
+    (src / "pccc0010.24o.Z").write_bytes(
+        _lzw_compress_small(_rinex2_obs("PCCC").encode("ascii"))
+    )
 
     with _gzip.open(
         src / "PDDD00PHL_R_20240010000_01D_30S_MO.crx.gz", "wt", encoding="ascii"
@@ -972,13 +961,12 @@ def test_parse_rinex_headers_reads_compressed_and_hatanaka(tmp_path):
 
     # Must be ignored: navigation file for the same session.
     with _gzip.open(src / "paaa0010.24n.gz", "wt", encoding="ascii") as fh:
-        fh.write(
-            "     2.11           NAVIGATION DATA                         RINEX VERSION / TYPE\n"
-        )
+        fh.write("     2.11           NAVIGATION DATA                         "
+                 "RINEX VERSION / TYPE\n")
 
     headers = _parse_rinex_headers(src, year=2024, session="0010")
     assert set(headers) == {"PAAA", "PBBB", "PCCC", "PDDD"}
-    assert headers["PBBB"]["receiver"] == "LEICA GR50"  # _rinex2_obs default
+    assert headers["PBBB"]["receiver"] == "LEICA GR50"   # _rinex2_obs default
     assert headers["PDDD"]["antenna"] == "LEIAR20      NONE"
 
 
@@ -1023,13 +1011,12 @@ def test_real_gps3_datapool_is_visible_to_the_validator():
     """
     headers = _parse_rinex_headers(_GPS3_DATAPOOL, year=2026, session="0860")
     assert len(headers) > 50, f"expected the DOY 086 network, got {len(headers)}"
-    assert "PZAM" in headers  # RINEX 2 Hatanaka, gzipped
-    assert "CUSV" in headers  # RINEX 3 long name, Hatanaka, gzipped
+    assert "PZAM" in headers          # RINEX 2 Hatanaka, gzipped
+    assert "CUSV" in headers          # RINEX 3 long name, Hatanaka, gzipped
     assert all(h["receiver"] or h["antenna"] for h in headers.values())
 
 
 # --- station-code resolution across mixed naming conventions ----------------
-
 
 def _rinex2_with_markers(marker_name: str, marker_number: str) -> str:
     """RINEX 2 header carrying both MARKER NAME and MARKER NUMBER."""
@@ -1110,7 +1097,9 @@ def test_dot_directories_are_not_scanned(tmp_path):
     src = tmp_path / "PGN"
     (src / ".excluded_plg2").mkdir(parents=True)
     (src / "pgoo0860.26o").write_text(_rinex2_obs("PGOO"), encoding="ascii")
-    (src / ".excluded_plg2" / "plg20860.26o").write_text(_rinex2_obs("PLG2"), encoding="ascii")
+    (src / ".excluded_plg2" / "plg20860.26o").write_text(
+        _rinex2_obs("PLG2"), encoding="ascii"
+    )
 
     headers = _parse_rinex_headers(src, year=2026, session="0860")
     assert "PGOO" in headers
@@ -1218,9 +1207,7 @@ def test_overlapping_windows_are_accepted_but_reported(tmp_path):
     a data error in the STA and must be said, not resolved silently."""
     raw_dir = tmp_path / "RAW"
     raw_dir.mkdir()
-    _write_rinex(
-        raw_dir, "S01R0100.25o", _rinex2_obs("S01R", "TRIMBLE ALLOY", "LEIAR25.R4      LEIT")
-    )
+    _write_rinex(raw_dir, "S01R0100.25o", _rinex2_obs("S01R", "TRIMBLE ALLOY", "LEIAR25.R4      LEIT"))
     sta = tmp_path / "TEST.STA"
     sta.write_text(
         _make_sta_content(
@@ -1247,9 +1234,7 @@ def test_a_change_day_is_not_reported_as_an_overlap(tmp_path):
 def _s01r_two_rows(tmp_path, first_to, second_from, second_name="S01R"):
     raw_dir = tmp_path / "RAW"
     raw_dir.mkdir()
-    _write_rinex(
-        raw_dir, "S01R0100.25o", _rinex2_obs("S01R", "TRIMBLE ALLOY", "LEIAR25.R4      LEIT")
-    )
+    _write_rinex(raw_dir, "S01R0100.25o", _rinex2_obs("S01R", "TRIMBLE ALLOY", "LEIAR25.R4      LEIT"))
     content = _make_sta_content(
         [
             {"name": "S01R", "receiver": "TRIMBLE NETR9", "antenna": "LEIAR25.R4",
@@ -1372,9 +1357,7 @@ def test_both_checks_agree_on_single_instant_rows(tmp_path, one, two, expected):
 
     raw_dir = tmp_path / "RAW"
     raw_dir.mkdir()
-    _write_rinex(
-        raw_dir, "S01R1050.25o", _rinex2_obs("S01R", "TRIMBLE ALLOY", "LEIAR25.R4      LEIT")
-    )
+    _write_rinex(raw_dir, "S01R1050.25o", _rinex2_obs("S01R", "TRIMBLE ALLOY", "LEIAR25.R4      LEIT"))
     sta = tmp_path / "TEST.STA"
     sta.write_text(
         _make_sta_content(
@@ -1396,7 +1379,6 @@ def test_both_checks_agree_on_single_instant_rows(tmp_path, one, two, expected):
 
 
 # --- naming stations the way RXOBV3 will (STANAM) ----------------------------
-
 
 def _user_dir_with_stanam(tmp_path: Path, stanam: str | None, pcf: str = "PHSUP_DLY") -> Path:
     """A GPSUSER with a PCF whose RXOBV3 steps run in R2S_GEN, and that panel."""
@@ -1435,9 +1417,9 @@ def test_file_name_mode_names_the_station_from_the_file(tmp_path):
     src.mkdir()
     _write_rinex(src, "MNAY2890.25o", _rinex2_with_markers("MNAY", "MNA2"))
     assert set(_parse_rinex_headers(src, year=2025, session="2890")) == {"MNA2"}
-    assert set(_parse_rinex_headers(src, year=2025, session="2890", name_from_file=True)) == {
-        "MNAY"
-    }
+    assert set(
+        _parse_rinex_headers(src, year=2025, session="2890", name_from_file=True)
+    ) == {"MNAY"}
 
 
 def test_preflight_names_stations_as_the_pcf_rxobv3_panel_does(tmp_path):
@@ -1448,7 +1430,9 @@ def test_preflight_names_stations_as_the_pcf_rxobv3_panel_does(tmp_path):
     src.mkdir()
     _write_rinex(src, "MNAY2890.25o", _rinex2_with_markers("MNAY", "MNA2"))
     sta = tmp_path / "PHSUP.STA"
-    sta.write_text(_make_sta_content([{"name": "MNAY", "antenna": "LEIAR25.R4"}]), encoding="ascii")
+    sta.write_text(
+        _make_sta_content([{"name": "MNAY", "antenna": "LEIAR25.R4"}]), encoding="ascii"
+    )
 
     def backend(stanam):
         sub = tmp_path / str(stanam)

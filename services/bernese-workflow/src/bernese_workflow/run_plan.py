@@ -60,7 +60,8 @@ _PCF_PROCESS_RE = re.compile(r"^\d{3}\s+\S+\s+(\S+)")
 _PCF_TABLE_END_RE = re.compile(r"^(PID\s+USER\b|VARIABLE\b)")
 _MAXPAR_RE = re.compile(r'^MAXPAR\s+\d+\s+"(\d+)"', re.MULTILINE)
 _PCF_STEP_RE = re.compile(r"^\d{3}\s+(\S+)\s+(\S+)")
-_ABBUPD_RE = re.compile(r'^ABBUPD\s+\d+\s+"(\w+)"', re.MULTILINE)
+_ABBUPD_RE = re.compile(r'^ABBUPD\s+\d+\s+"([^"]*)"', re.MULTILINE)
+_ABBREV_RE = re.compile(r'^ABBREV\s+\d+\s+"([^"]*)"', re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -332,10 +333,13 @@ def rxobv3_abbupd(opt_root: Path, pcf_text: str) -> tuple[str, str]:
     """What RXOBV3 does with a station missing from the ABB, for this PCF.
 
     Returns (state, where): "ERROR" when any RXOBV3 step's RXOBV3.INP sets
-    ABBUPD to ERROR, so the run stops (PHSUP 2026 DOY 230); "UPDATE" when every
-    step's sets UPDATE, so RXOBV3 adds the line itself; "none" when the PCF has
-    no RXOBV3 step; "unknown" when a step's file or ABBUPD line cannot be read.
-    ``where`` names the option directories.
+    ABBUPD to ERROR and names the table the plan checks, `$(CRDINF).ABB`, so
+    the run stops (PHSUP 2026 DOY 230); "UPDATE" when every step's sets UPDATE
+    or UPDATE+, so RXOBV3 adds the line itself; "none" when the PCF has no
+    RXOBV3 step or every step's ABBREV is blank (the panel makes ABBUPD active
+    only with a table); "other" when a step reads another table; "unknown"
+    when a step's file or ABBUPD line cannot be read. ``where`` names the
+    option directories.
     """
     dirs: list[str] = []
     for line in pcf_text.splitlines():
@@ -349,17 +353,28 @@ def rxobv3_abbupd(opt_root: Path, pcf_text: str) -> tuple[str, str]:
             dirs.append(m.group(2))
     if not dirs:
         return "none", ""
-    values = []
+    values: list[str | None] = []
     for d in dirs:
         try:
-            m = _ABBUPD_RE.search((opt_root / d / "RXOBV3.INP").read_text(errors="replace"))
+            text = (opt_root / d / "RXOBV3.INP").read_text(errors="replace")
         except OSError:
-            m = None
-        values.append(m.group(1).upper() if m else None)
+            values.append(None)
+            continue
+        table, upd = _ABBREV_RE.search(text), _ABBUPD_RE.search(text)
+        if table and not table.group(1).strip():
+            values.append("NONE")  # no abbreviation table: ABBUPD is inactive
+        elif table and not table.group(1).strip().endswith("$(CRDINF).ABB"):
+            values.append("OTHER")
+        else:
+            values.append(upd.group(1).strip().upper() if upd else None)
     where = ", ".join(dirs)
     if "ERROR" in values:
         return "ERROR", where
-    if values and all(v == "UPDATE" for v in values):
+    if all(v == "NONE" for v in values):
+        return "none", where
+    if "OTHER" in values:
+        return "other", where
+    if all(v in ("UPDATE", "UPDATE+", "NONE") for v in values):
         return "UPDATE", where
     return "unknown", where
 
@@ -376,7 +391,12 @@ def scope_missing_abb(findings: list[Finding], abbupd: tuple[str, str]) -> list[
         return findings
     why = {
         "UPDATE": f"RXOBV3 ({where}) runs with ABBUPD UPDATE and adds the line itself",
-        "none": "the PCF runs no RXOBV3 step",
+        "none": (
+            f"the PCF's RXOBV3 ({where}) reads no abbreviation table"
+            if where
+            else "the PCF runs no RXOBV3 step"
+        ),
+        "other": f"RXOBV3 ({where}) reads an abbreviation table other than ${{V_CRDINF}}.ABB",
         "unknown": f"ABBUPD could not be read from RXOBV3.INP in {where}",
     }[state]
     return [
