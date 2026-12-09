@@ -74,6 +74,24 @@ def test_message_is_pasted_as_printed() -> None:
     assert kb.lookup(cause) is not None
 
 
+def test_rxobabbr_station_not_in_the_abbreviation_table_is_known() -> None:
+    """The three lines RXOBV3 printed for PHSUP 2026 DOY 230 (2026-12-09), as the
+    run log quoted them (it indents them one column more than the .PRT does),
+    then an ERR line in the .PRT's form, its time made up. The campaign holding
+    the .PRT was cleared by the next run, so it is not a fixture."""
+    kb = load(DEFAULT_PATH)
+    cause = scan(
+        " *** SR RXOBABBR: Station not found in abbreviation table\n"
+        "      Station name:       DAE2 23902M003\n"
+        "      Abbreviation table: ${P}/PSD262300/STA/PHSUP.ABB\n"
+        "\n"
+        " 09-DEC-2026  00:12:00  00:00:01  00:00:01  ERR RXOBV3    ERROR IN MAIN PROGRAM\n"
+    ).cause
+    assert cause is not None
+    entry = kb.lookup(cause)
+    assert entry is not None and entry.scope == "configuration"
+
+
 @pytest.mark.parametrize("counts", ["  1 of   1", "  2 of   3"])
 def test_mprxtr_deletion_matches_whatever_the_counts(counts: str) -> None:
     """The message as PHSUP 2026 DOY 294 printed it (2026-12-08), and with other

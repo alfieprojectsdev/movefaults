@@ -1,6 +1,6 @@
 """
 scripts/check_ref_coverage.py reads Bernese reference files the way Bernese
-does. Each test pins one of the three ways an entry can be present in a file
+does. Each test pins one of the ways an entry can be present in a file
 and still be reported NOT FOUND (docs/SETTLED.md §2), plus the plain absences.
 """
 
@@ -114,6 +114,19 @@ def test_check_reports_only_problems_and_names_the_file():
     assert ("PTAG", "ATL", "header 'PTAG' != 'PTAG 22006M005'") in problems
     assert ("XXXX", "CRD", "absent") in problems
     assert not any(p[0] == "AGUS" for p in problems)
+
+
+def test_check_accepts_a_blq_name_line_with_the_rest_of_the_station_name():
+    """GTOCNL's second match: code + columns 3-12 of the name line = the
+    14-character name. check() passes the resolved name, as the plan does."""
+    files = {
+        "CRD": CRD,
+        "STA": "AGUS AGUS  001\r\nPTAG 22006M005  001\r\n",
+        "ABB": "AGUS AGUS   AGUS A1\r\nPTAG 22006M005  PTAG P2\r\n",
+        "BLQ": blq(block("AGUS"), block("PTAG").replace("$$ PTAG,", "$$ 22006M005"), END),
+        "ATL": "AGUS AGUS\r\n 0 0 0 0\r\nPTAG 22006M005\r\n 0 0 0 0\r\n \r\n",
+    }
+    assert cov.check(["AGUS", "PTAG"], files) == []
 
 
 PCF = (

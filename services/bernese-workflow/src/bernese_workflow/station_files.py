@@ -16,7 +16,9 @@ WHAT IT REPORTS
        rows; a row open to 2099 (or with TO blank) that a later row follows;
        a row whose FROM is after its TO; a date column that does not parse.
        An end equal to the next start is the IGS convention, not an overlap.
-  BLQ  every station block after `$$ END TABLE`.
+  BLQ  every station block after `$$ END TABLE`; every block whose name line
+       (the third line under its header, `$$ DAEJ,   RADI TANG ...`) does
+       not name the header's station, since Bernese skips that block.
   ATL  every STA station with no block under its full STA name (atl_status:
        absent, or only a header such as `PTAG` for `PTAG 22006M005`); and
        every header whose code is in the STA under a different full name,
@@ -25,7 +27,8 @@ WHAT IT REPORTS
        from ${V_CRDINF}.ABB (see run_plan.check_station_files_for_pcf).
   RINEX  stations with RINEX on a day to be run but absent from the STA, the
        CRD or the BLQ (the BLQ check also says why: after END TABLE,
-       indented one column, or absent); and stations in the STA with RINEX on
+       indented one column, a name line naming another station, or
+       absent); and stations in the STA with RINEX on
        a day no TYPE 002 row covers (blocking), or covers only in part
        (warning).
 
@@ -45,19 +48,31 @@ as an error, and a missing BLQ entry stops GPSEDT). A station with no ATL
 block under its full name blocks when it has RINEX in the days to run, since
 GTATML stops the run with NOT FOUND (PHDEN DOY 200, docs/SETTLED.md section
 2); stations without data are one warning, and without a datapool scan every
-one blocks. A stray ATL header beside a correct block is a warning. A reversed
+one blocks. A station with RINEX in the days to run and no ABB line blocks
+too, as does every STA station without a datapool scan (see below). A BLQ
+block whose name line names another station is a warning on its own, and
+blocks through the RINEX check when the station has data and no other block;
+without a datapool scan it blocks for every STA station with no other
+readable block, as ATL and ABB gaps do. Misnamed blocks for codes outside the
+STA are one warning, since a shared national BLQ can hold many.
+A stray ATL header beside a correct block is a warning. A reversed
 window and an unreadable date are warnings: what Bernese does with them has
 not been observed, so they are reported rather than allowed to refuse a run.
 A day with RINEX that no TYPE 002 row covers blocks, because ADDNEQ2 stops on
 it (D_STACRX:getLongStaId_timint, PHSUP 2023: BLNA and MILA); a day covered
 only in part is a warning, for the same reason as a reversed window.
 
-ABB IS WARNING ONLY, AND STAYS SO UNTIL A FAILURE IS RECORDED
-What Bernese does with a station missing from the abbreviation file has not
-been observed in any run here. A missing ABB line is therefore reported, never
-allowed to refuse a run. It becomes blocking only after a real failure caused
-by it is recorded in config/bernese/bpe_errors.yaml, with the run it came
-from; until then a block would rest on a guess.
+ABB BLOCKS SINCE A FAILURE WAS RECORDED
+A missing ABB line was a warning until a run failed on one: PHSUP 2026 DOY 230
+(2026-12-09) stopped in RXOBV3 with `*** SR RXOBABBR: Station not found in
+abbreviation table` for DAE2 23902M003, which this check had reported as a
+warning. The row is in config/bernese/bpe_errors.yaml. RXOBV3 stops only
+when its RXOBV3.INP sets ABBUPD to ERROR, as R2S_GEN's does; with UPDATE it
+adds the line itself. This module blocks, as R2S_GEN would; run_plan
+(scope_missing_abb) reads the setting from the PCF's RXOBV3 steps and turns
+the finding into a warning unless one of them is ERROR. The standalone CLI has
+no PCF, so it blocks. An ABB that cannot be read stays a warning in run_plan:
+the path is inferred from V_CRDINF, not named by the PCF.
 
 SHARED READERS
 The STA rows come from rinex_header_validator.sta_type002_rows, the RINEX
@@ -157,20 +172,74 @@ def _blq_header_code(line: str) -> str | None:
     return None
 
 
-def blq_status(text: str, code: str) -> str:
-    """'ok', 'after END TABLE', 'indented 1 column' or 'absent'."""
+_CUT_SHORT = "is missing: the block ends before its third line"
+
+
+def _name_line_problem(header_line: int, wrong: str) -> str:
+    """blq_name_line's phrase as a sentence, citing the line it is about (1-based)."""
+    if wrong == _CUT_SHORT:
+        return f"the block headed on line {header_line} has no name line: it ends too soon"
+    return f"the name line under its header (line {header_line + 3}) {wrong}"
+
+
+def blq_name_line(lines: list[str], header: int, full_names: Iterable[str] = ()) -> str | None:
+    """What is wrong with the name line of the block at ``lines[header]``, as a
+    phrase ("names 'DAEJ'"), or None when the name line is what GTOCNL wants.
+
+    GTOCNL reads the header's code, then the third line below it (format
+    `(//,2X,A10)`), and takes the block only when that line's columns 4-7 are
+    the code (`$$ DAEJ,` for `  DAEJ`) or the code and its columns 3-12 make the
+    station's 14-character name. Otherwise it reads on, and with no other block
+    the station is NOT FOUND (PHSUP 2026 DOY 230: a block copied from DAEJ and
+    headed DAE2, its name line still `$$ DAEJ,`). The 14-character form needs
+    ``full_names``, the station's STA names; no BLQ in gps3's REF54 uses that
+    form (1,112 headers, 2026-12-09).
+    """
+    code = lines[header][2:6]
+    full_names = tuple(full_names)
+    below = lines[header + 1 : header + 4]
+    # split_lines keeps the "" after a final newline: that is the file's end.
+    at_end = header + 4 == len(lines) and below[-1:] == [""]
+    if len(below) < 3 or at_end or any(x.startswith(_END_TABLE) for x in below):
+        return _CUT_SHORT
+    # Fortran's A10 reads a short line as if padded with blanks.
+    line = below[2].ljust(12)
+    if line[3:7] == code or any(code + line[2:12] == n[:14].ljust(14) for n in full_names):
+        return None
+    if line.startswith("$$ ") and line[3:7].strip():
+        return f"names '{line[3:7].strip()}'"
+    return "is not a `$$ <name>,` line (OLMPP writes two comment lines, then the name line)"
+
+
+def blq_status(text: str, code: str, full_names: Iterable[str] = ()) -> str:
+    """'ok', 'after END TABLE', 'indented 1 column', a name line naming another
+    station (see blq_name_line), or 'absent'. ``full_names``: the station's STA
+    names, for GTOCNL's 14-character match.
+
+    After a header whose name line fails, GTOCNL reads on from the line after
+    the name line, so a header among the three lines below it is never seen
+    (a header line duplicated by a copy-paste)."""
+    full_names = tuple(full_names)
     seen_end = False
     found_after = misindented = False
-    for line in split_lines(text):
+    misnamed: str | None = None
+    skip_to = 0  # GTOCNL resumes here after a failed name line
+    lines = split_lines(text)
+    for index, line in enumerate(lines):
         if line.startswith(_END_TABLE):
             seen_end = True
             continue
-        if line.startswith("$$"):
+        if line.startswith("$$") or index < skip_to:
             continue
         if _blq_header_code(line) == code:
-            if not seen_end:
+            if seen_end:
+                found_after = True
+                continue
+            other = blq_name_line(lines, index, full_names)
+            if other is None:
                 return "ok"
-            found_after = True
+            misnamed = misnamed or _name_line_problem(index + 1, other)
+            skip_to = index + 4
         elif (
             line[1:5] == code
             and line[:1] == " "
@@ -179,6 +248,16 @@ def blq_status(text: str, code: str) -> str:
             and not seen_end
         ):
             misindented = True
+    if misnamed:
+        also = [
+            note
+            for note, seen in (
+                ("another block is after END TABLE", found_after),
+                ("another block is indented 1 column", misindented),
+            )
+            if seen
+        ]
+        return "; ".join([misnamed, *also])
     if found_after:
         return "after END TABLE"
     if misindented:
@@ -255,6 +334,7 @@ KINDS = (
     "sta_bad_date",
     "sta_empty",
     "blq_after_end_table",
+    "blq_name_line",
     "atl_name",
     "missing_sta",
     "missing_crd",
@@ -397,11 +477,32 @@ def check_sta(text: str, label: str, rows: list[StaRow] | None = None) -> list[F
     return out
 
 
-def check_blq(text: str, label: str) -> list[Finding]:
-    """Every block after `$$ END TABLE`: Bernese never reads it."""
+def check_blq(text: str, label: str, names: Mapping[str, set[str]] | None = None) -> list[Finding]:
+    """Every block after `$$ END TABLE`: Bernese never reads it. Blocking.
+
+    Also every block above the marker whose name line names another station
+    (blq_name_line), as a warning: Bernese skips the block, and whether that
+    stops a run depends on the station having data, which check_rinex_stations
+    decides. ``names``: code -> STA names, for the 14-character form.
+    """
     headers = _blq_headers(text)
-    above = {code for code, _, after in headers if not after}
+    lines = split_lines(text)
     out = []
+    above: set[str] = set()  # codes with a block above the marker that Bernese reads
+    skip_to: dict[str, int] = {}  # per code: GTOCNL resumes here after a failed name line
+    for code, number in ((c, n) for c, n, after in headers if not after):
+        if code in above or number < skip_to.get(code, 0):
+            continue  # GTOCNL stopped at an earlier block, or never sees this header
+        wrong = blq_name_line(lines, number - 1, (names or {}).get(code, ()))
+        if wrong is None:
+            above.add(code)
+            continue
+        skip_to[code] = number + 4
+        out.append(
+            Finding(label, "blq_name_line", code,
+                    f"{_name_line_problem(number, wrong)}, so Bernese skips this block "
+                    "(warning only)", False)
+        )  # fmt: skip
     for code, number in ((c, n) for c, n, after in headers if after):
         note = (
             "; the block above the marker is the one Bernese reads"
@@ -522,11 +623,13 @@ def check_abb_presence(
     names: Mapping[str, set[str]],
     active_days: Mapping[str, list[int]] | None,
 ) -> list[Finding]:
-    """STA stations with no abbreviation line under their full STA name. WARNING ONLY.
+    """STA stations with no abbreviation line under their full STA name. Blocking.
 
-    The test is check_ref_coverage's: a line that starts with the full name,
-    whose 16-column name field ends there (name_listed). Reported for stations
-    with RINEX in the run, or for every station without a datapool scan.
+    RXOBV3 stops the run: `*** SR RXOBABBR: Station not found in abbreviation
+    table` (PHSUP 2026 DOY 230, DAE2 23902M003; see the module docstring). The
+    test is check_ref_coverage's: a line that starts with the full name, whose
+    16-column name field ends there (name_listed). Reported for stations with
+    RINEX in the run, or for every station without a datapool scan.
     """
     from pogf_geodetic_suite.qc.completeness import compress_ranges
 
@@ -541,7 +644,7 @@ def check_abb_presence(
             why = f"RINEX on DOY {compress_ranges(active_days[code])} but no line for {want}"
         else:
             continue
-        out.append(Finding(label, "missing_abb", code, f"{why} (warning only)", False))
+        out.append(Finding(label, "missing_abb", code, why, True))
     return out
 
 
@@ -590,7 +693,10 @@ def check_rinex_stations(
                      f"CRD names {', '.join(map(repr, in_crd))}, "
                      f"STA names {', '.join(map(repr, sorted(wanted)))}")
                 )  # fmt: skip
-        if blq_text is not None and (status := blq_status(blq_text, code)) != "ok":
+        if (
+            blq_text is not None
+            and (status := blq_status(blq_text, code, names.get(code, ()))) != "ok"
+        ):
             out.append(("missing_blq", blq_label, status))
         return out
 
@@ -725,7 +831,7 @@ def check_station_files(
         _, hi = _day_bounds(year, last)
         out = [_scope_overlap(f, active, lo, hi) for f in out]
     if blq is not None:
-        out += check_blq(blq[1], blq[0])
+        out += check_blq(blq[1], blq[0], names)
     # code -> the days to run with its RINEX, for STA stations; None: no scan
     active_days: dict[str, list[int]] | None = None
     if coverage is not None:
@@ -746,7 +852,7 @@ def check_station_files(
     if abb is not None:
         out += check_abb_presence(abb[1], abb[0], names, active_days)
     if coverage is not None:
-        out += check_rinex_stations(
+        rinex = check_rinex_stations(
             coverage,
             days,
             names=names,
@@ -759,7 +865,46 @@ def check_station_files(
             rows=rows,
             year=year,
         )
+        # A misnamed BLQ block for a station with data is reported there, with
+        # the same reason, as missing_blq; drop the warning saying it again.
+        unread = {f.station for f in rinex if f.kind == "missing_blq"}
+        out = [f for f in out if not (f.kind == "blq_name_line" and f.station in unread)]
+        out += rinex
+    elif blq is not None:
+        # No datapool scan: as for ATL and ABB, a misnamed block blocks for an
+        # STA station with no other readable block, once per station. A
+        # station absent from the BLQ is not reported here: that check needs
+        # the RINEX (check_rinex_stations), as it did before.
+        out = [_block_unread(f, blq[1], names) if f.kind == "blq_name_line" else f for f in out]
+        blocked: set[str] = set()
+        kept = []
+        for f in out:
+            if f.kind == "blq_name_line" and f.blocking:
+                if f.station in blocked:
+                    continue
+                blocked.add(f.station)
+            kept.append(f)
+        out = kept
+    # Misnamed blocks for codes outside the STA cannot affect this campaign:
+    # one warning for all of them, as check_atl_presence gathers its stations.
+    other = sorted({f.station for f in out if f.kind == "blq_name_line" and f.station not in names})
+    if other and names:  # no STA rows read: sta_empty says so, and nothing is "outside" it
+        label = blq[0] if blq else "BLQ"
+        out = [f for f in out if not (f.kind == "blq_name_line" and f.station not in names)]
+        out.append(
+            Finding(label, "blq_name_line", "-",
+                    f"{len(other)} block(s) for codes not in the STA have a name line naming "
+                    f"another station (warning only): {', '.join(other)}", False)
+        )  # fmt: skip
     return out
+
+
+def _block_unread(f: Finding, blq_text: str, names: Mapping[str, set[str]]) -> Finding:
+    """``f`` made blocking when its station is in the STA and has no readable block."""
+    if f.station not in names or blq_status(blq_text, f.station, names[f.station]) == "ok":
+        return f
+    detail = f.detail.removesuffix(" (warning only)") + "; no other block for this STA station"
+    return Finding(f.file, f.kind, f.station, detail, True)
 
 
 def _scope_overlap(f: Finding, active: set[str], lo: dt.datetime, hi: dt.datetime) -> Finding:
@@ -800,7 +945,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--crd", type=Path, help="coordinate file (.CRD)")
     ap.add_argument("--blq", type=Path, help="ocean loading file (.BLQ)")
     ap.add_argument("--atl", type=Path, help="atmospheric loading file (.ATL)")
-    ap.add_argument("--abb", type=Path, help="abbreviation file (.ABB); missing lines only warn")
+    ap.add_argument("--abb", type=Path, help="abbreviation file (.ABB)")
     ap.add_argument("--rinex-dir", type=Path, help="datapool directory (V_RNXDIR) to scan")
     ap.add_argument("--year", type=int, help="with --rinex-dir: the year to scan")
     ap.add_argument("--from", dest="doy_from", type=int, default=1)
@@ -834,6 +979,9 @@ def main(argv: list[str] | None = None) -> int:
     if coverage is not None:
         checked.append(f"RINEX in {args.rinex_dir} ({len(coverage.stations)} stations)")
     print(f"checked: {', '.join(checked)}")
+    if args.abb:
+        print("ABB: a missing line is a problem, as RXOBV3 with ABBUPD ERROR (R2S_GEN) stops on "
+              "it; `bernese-run-year --plan` reads ABBUPD from the PCF")  # fmt: skip
     blocking = [f for f in findings if f.blocking]
     for f in findings:
         print(f"  {'PROBLEM' if f.blocking else 'WARNING'}: {f}")
