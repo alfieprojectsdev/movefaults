@@ -42,7 +42,8 @@ import click
 
 # The IGS fiducials fetched by scripts/fetch_fiducial_obs.sh. Kept as 4-char
 # codes because that is what both RINEX 2 and RINEX 3 filenames start with.
-DEFAULT_REFERENCE_STATIONS = ("AIRA", "ALIC", "DAEJ", "DARW", "MCIL", "PIMO", "PNGM")
+# DAE2 continues DAEJ from 2026 DOY 230; the fetch never gives a day both.
+DEFAULT_REFERENCE_STATIONS = ("AIRA", "ALIC", "DAE2", "DAEJ", "DARW", "MCIL", "PIMO", "PNGM")
 
 # Minimum reference stations for a Helmert transformation. Three is the floor,
 # not a comfortable number: it leaves zero redundancy, so one bad station takes

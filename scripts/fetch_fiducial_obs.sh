@@ -12,7 +12,8 @@
 #
 # WHAT THE DATUM ACTUALLY DEPENDS ON
 # The daily REF_*.FIX files name five to six of these as the constrained set --
-# ALIC, DAEJ, DARW, MCIL, PIMO, sometimes PNGM. They are what ties the network
+# ALIC, DAEJ (DAE2 from 2026 DOY 230), DARW, MCIL, PIMO, sometimes PNGM. They
+# are what ties the network
 # to ITRF. A day missing them is not a slightly worse day, it is a day whose
 # coordinates are not in the reference frame the rest of the series uses.
 #
@@ -52,11 +53,25 @@ DRY="${4:-}"
 # included because the staged set carries it, even though the daily REF_*.FIX
 # files have not selected it as a constraint.
 # DAE2 continues DAEJ at Daejeon: the IGS published DAEJ until 2026 DOY 229
-# and only DAE2 from DOY 230. Both are listed so either year range works.
+# and only DAE2 from DOY 230. Each is asked for only on its own side of that
+# day (see daejeon_has), so the other's certain 404 is neither a request to
+# BKG nor an outage in the summary. Fetching DAE2 does not by itself put it in
+# the datum: the campaign's STA, CRD, ABB, CLU, BLQ and ATL need a DAE2 entry,
+# and so do IGS20_R.CRD/VEL and IGS20.PSD for it to be a reference station.
 STATIONS="AIRA00JPN ALIC00AUS DAE200KOR DAEJ00KOR DARW00AUS MCIL00JPN PIMO00PHL PNGM00PNG"
 BASE="https://igs.bkg.bund.de/root_ftp/IGS/obs"
 
 die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
+
+# 0 if station $1 can have a file on day $2 of $YEAR (only DAEJ/DAE2 are gated).
+daejeon_has() {
+    local key=$((YEAR * 1000 + 10#$2))
+    case "$1" in
+        DAEJ*) [ "$key" -le 2026229 ] ;;
+        DAE2*) [ "$key" -ge 2026230 ] ;;
+        *) return 0 ;;
+    esac
+}
 
 # shellcheck disable=SC1090,SC1091
 source "$HOME/BERN54/LOADGPS.setvar" >/dev/null 2>&1 || die "cannot source LOADGPS.setvar"
@@ -109,6 +124,7 @@ running=0
 for doy in $(seq "$FROM" "$TO"); do
     d3=$(printf '%03d' "$doy")
     for s in $STATIONS; do
+        daejeon_has "$s" "$doy" || continue
         f="${s}_R_${YEAR}${d3}0000_01D_30S_MO.crx.gz"
         if [ "$DRY" = "--dry-run" ]; then
             [ -s "$DEST/$f" ] || printf '  would fetch %s\n' "$f"
