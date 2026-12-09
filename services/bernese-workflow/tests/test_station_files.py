@@ -503,6 +503,35 @@ def test_a_name_line_with_the_rest_of_the_station_name_is_read():
     assert sf.check_blq(text, "X.BLQ", {"DAE2": {"DAE2 23902M003"}}) == []
 
 
+def test_a_block_after_the_marker_is_not_called_redundant_beside_a_misnamed_one():
+    """The block above the marker is misnamed, so Bernese reads neither."""
+    text = _blq_with(_blq_block("DAE2", named="DAEJ"), ["$$ END TABLE"], _blq_block("DAE2"))
+    findings = {f.kind: f for f in sf.check_blq(text, "X.BLQ")}
+    assert "NOT FOUND" in findings["blq_after_end_table"].detail
+    assert sf.blq_status(text, "DAE2") == (
+        "the name line under its header (line 6) names 'DAEJ'; another block is after END TABLE"
+    )
+
+
+def test_a_third_line_that_is_not_a_name_line_is_described_as_such():
+    block = _blq_block("DAE2")
+    del block[1:3]  # one comment line short: the third line is data
+    text = _blq_with(block)
+    assert "is not a `$$ <name>,` line" in sf.blq_status(text, "DAE2")
+
+
+def test_without_a_datapool_scan_a_station_with_only_a_misnamed_block_blocks():
+    """The ATL and ABB rule: with no scan, every STA station Bernese cannot read
+    blocks. A misnamed block for a code outside the STA stays a warning."""
+    sta = sta_text([("DAE2 23902M003", T0, OPEN)])
+    text = _blq_with(_blq_block("DAE2", named="DAEJ"), _blq_block("XXXX", named="YYYY"))
+    findings = sf.check_station_files(sta=("X.STA", sta), blq=("X.BLQ", text))
+    assert sorted((f.kind, f.station, f.blocking) for f in findings) == [
+        ("blq_name_line", "DAE2", True),
+        ("blq_name_line", "XXXX", False),
+    ]
+
+
 def test_an_overlap_blocks_only_a_station_with_data_over_the_days_to_run() -> None:
     """LUZON 2026 solved 31/31 with BTUN, SNFO and SPAB overlaps in its STA; S01R's blocked.
 

@@ -168,8 +168,8 @@ def _blq_header_code(line: str) -> str | None:
 
 
 def blq_name_line(lines: list[str], header: int, full_names: Iterable[str] = ()) -> str | None:
-    """The station the block at ``lines[header]`` names on its name line, or None
-    when the name line is what GTOCNL wants.
+    """What is wrong with the name line of the block at ``lines[header]``, as a
+    phrase ("names 'DAEJ'"), or None when the name line is what GTOCNL wants.
 
     GTOCNL reads the header's code, then the third line below it (format
     `(//,2X,A10)`), and takes the block only when that line's columns 4-7 are
@@ -184,7 +184,9 @@ def blq_name_line(lines: list[str], header: int, full_names: Iterable[str] = ())
     line = lines[header + 3] if header + 3 < len(lines) else ""
     if line[3:7] == code or any(code + line[2:12] == n[:14].ljust(14) for n in full_names):
         return None
-    return line[3:7].strip() or line.strip() or "nothing"
+    if line.startswith("$$") and line[3:7].strip():
+        return f"names '{line[3:7].strip()}'"
+    return "is not a `$$ <name>,` line (OLMPP writes two comment lines, then the name line)"
 
 
 def blq_status(text: str, code: str, full_names: Iterable[str] = ()) -> str:
@@ -218,7 +220,8 @@ def blq_status(text: str, code: str, full_names: Iterable[str] = ()) -> str:
         ):
             misindented = True
     if misnamed:
-        return f"the name line under its header (line {misnamed[0]}) names '{misnamed[1]}'"
+        why = f"the name line under its header (line {misnamed[0]}) {misnamed[1]}"
+        return f"{why}; another block is after END TABLE" if found_after else why
     if found_after:
         return "after END TABLE"
     if misindented:
@@ -447,16 +450,17 @@ def check_blq(text: str, label: str, names: Mapping[str, set[str]] | None = None
     decides. ``names``: code -> STA names, for the 14-character form.
     """
     headers = _blq_headers(text)
-    above = {code for code, _, after in headers if not after}
     lines = split_lines(text)
     out = []
+    above: set[str] = set()  # codes with a block above the marker that Bernese reads
     for code, number in ((c, n) for c, n, after in headers if not after):
-        other = blq_name_line(lines, number - 1, (names or {}).get(code, ()))
-        if other is None:
+        wrong = blq_name_line(lines, number - 1, (names or {}).get(code, ()))
+        if wrong is None:
+            above.add(code)
             continue
         out.append(
             Finding(label, "blq_name_line", code,
-                    f"line {number + 3}: the name line under header {code} names '{other}', "
+                    f"line {number + 3}: the name line under header {code} {wrong}, "
                     "so Bernese skips this block (warning only)", False)
         )  # fmt: skip
     for code, number in ((c, n) for c, n, after in headers if after):
@@ -826,7 +830,19 @@ def check_station_files(
         unread = {f.station for f in rinex if f.kind == "missing_blq"}
         out = [f for f in out if not (f.kind == "blq_name_line" and f.station in unread)]
         out += rinex
+    elif blq is not None:
+        # No datapool scan: as for ATL and ABB, every STA station Bernese cannot
+        # read blocks. A misnamed block is unreadable unless another block is.
+        out = [_block_unread(f, blq[1], names) if f.kind == "blq_name_line" else f for f in out]
     return out
+
+
+def _block_unread(f: Finding, blq_text: str, names: Mapping[str, set[str]]) -> Finding:
+    """``f`` made blocking when its station is in the STA and has no readable block."""
+    if f.station not in names or blq_status(blq_text, f.station, names[f.station]) == "ok":
+        return f
+    detail = f.detail.removesuffix(" (warning only)") + "; no other block for this STA station"
+    return Finding(f.file, f.kind, f.station, detail, True)
 
 
 def _scope_overlap(f: Finding, active: set[str], lo: dt.datetime, hi: dt.datetime) -> Finding:

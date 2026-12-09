@@ -92,7 +92,7 @@ def check(codes: list[str], files: dict[str, str]) -> list[tuple[str, str, str]]
             if not name_listed(files[kind], full):
                 problems.append((code, kind, "absent"))
         if files["BLQ"] is not None:
-            status = blq_status(files["BLQ"], code)
+            status = blq_status(files["BLQ"], code, [full])
             if status != "ok":
                 problems.append((code, "BLQ", status))
         if files["ATL"] is not None:
