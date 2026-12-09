@@ -67,9 +67,11 @@ BASE="https://igs.bkg.bund.de/root_ftp/IGS/obs"
 die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
 
 [[ $YEAR =~ ^[0-9]{4}$ ]] || die "year must be four digits, not '$YEAR'"
+LAST_DOY=$(date -d "$YEAR-12-31" +%j)
 [[ $FROM =~ ^[0-9]{1,3}$ && $TO =~ ^[0-9]{1,3}$ ]] &&
-    ((10#$FROM >= 1 && 10#$FROM <= 10#$TO && 10#$TO <= 366)) ||
-    die "doy_from and doy_to must be days of the year, from not after to"
+    ((10#$FROM >= 1 && 10#$FROM <= 10#$TO && 10#$TO <= 10#$LAST_DOY)) ||
+    die "doy_from and doy_to must be days of $YEAR (1-$LAST_DOY), from not after to"
+FROM=$((10#$FROM)) TO=$((10#$TO))  # 090 -> 90, as seq prints the days
 
 # 0 if station $1 is to be fetched for day $2 of $YEAR. Every station is,
 # except DAEJ and DAE2 outside their side of 2026 DOY 229/230.
@@ -92,7 +94,12 @@ mkdir -p "$DEST" || die "cannot create $DEST"
 printf '=== fiducial RINEX 3 observations: %s DOY %s-%s ===\n' "$YEAR" "$FROM" "$TO"
 printf 'mirror : %s\n' "$BASE"
 printf 'dest   : %s\n' "$DEST"
-printf 'sites  : %s\n\n' "$STATIONS"
+printf 'sites  : %s\n' "$STATIONS"
+if [ $((YEAR * 1000 + TO)) -ge 2026230 ]; then
+    printf '         DAEJ ends at 2026 DOY 229; DAE2 replaces it from DOY 230 and is a\n'
+    printf '         datum station only where the campaign'"'"'s files carry it (PHSUP)\n'
+fi
+printf '\n'
 
 PARALLEL="${PARALLEL:-4}"
 STATE=$(mktemp -d) || die "cannot make a temp dir"
