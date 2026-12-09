@@ -152,13 +152,25 @@ def test_the_luzon_capture_reproduces_s01r_and_three_more():
 BLQ_DATA = "  .01857 .00725 .00385 .00179 .00805 .00787 .00267 .00170 .00125 .00058 .00057"
 
 
+def _blq_block(code: str, named: str | None = None) -> list[str]:
+    """A block as OLMPP writes it: header, two comment lines, the name line
+    GTOCNL checks (``named`` when it names another station), six data rows."""
+    return [
+        f"  {code}               {code}",
+        "$$ FES2004_PP ID: 2026-08-06 03:48:24",
+        "$$",
+        f"$$ {named or code},                      RADI TANG  lon/lat:  127.3745   36.3994",
+        *[BLQ_DATA] * 6,
+    ]
+
+
 def _blq(*sections: list[str], newline: str = "\r\n") -> str:
     lines = ["$$ Ocean loading displacement", "$$"]
     for i, codes in enumerate(sections):
         if i:
             lines.append("$$ END TABLE")
         for code in codes:
-            lines += [f"  {code}               {code}", "$$ comment", *[BLQ_DATA] * 6]
+            lines += _blq_block(code)
     return newline.join(lines) + newline
 
 
@@ -426,9 +438,69 @@ def test_an_open_row_followed_by_several_is_one_finding_at_the_first_start():
 def test_a_blq_header_with_an_underscore_name_is_read():
     """PHNAT.BLQ heads LORE and MONT as `  LORE_LORE` (OLMPP's form), and
     PHREF's GPSEST read both from it without a NOT FOUND."""
-    text = _blq(["AGUS"], []).replace("  AGUS               AGUS", "  LORE_LORE")
+    text = (
+        _blq(["AGUS"], [])
+        .replace("  AGUS               AGUS", "  LORE_LORE")
+        .replace("$$ AGUS,", "$$ LORE LORE,")  # PHNAT.BLQ line 920
+    )
     assert sf.blq_status(text, "LORE") == "ok"
     assert sf.check_blq(text + "$$ END TABLE\r\n  MONT_MONT\r\n", "X.BLQ")[0].station == "MONT"
+
+
+def _blq_with(*blocks: list[str]) -> str:
+    lines = ["$$ Ocean loading displacement", "$$"]
+    for b in blocks:
+        lines += b
+    return "\r\n".join(lines) + "\r\n"
+
+
+# PHSUP 2026 DOY 230: DAE2's block was DAEJ's with the header changed, its name
+# line still `$$ DAEJ,`; GTOCNL skipped it and stopped with NOT FOUND for DAE2.
+COPIED = _blq_with(_blq_block("DAEJ"), _blq_block("DAE2", named="DAEJ"))
+
+
+def test_a_block_whose_name_line_names_another_station_is_not_read():
+    assert sf.blq_status(COPIED, "DAEJ") == "ok"
+    assert sf.blq_status(COPIED, "DAE2") == (
+        "the name line under its header (line 16) names 'DAEJ'"
+    )
+    (f,) = sf.check_blq(COPIED, "X.BLQ")
+    assert (f.kind, f.station, f.blocking) == ("blq_name_line", "DAE2", False)
+    assert f.detail.startswith("line 16: the name line under header DAE2 names 'DAEJ'")
+
+
+def test_a_misnamed_block_blocks_a_station_with_data_once():
+    sta = sta_text([("DAE2 23902M003", T0, OPEN), ("DAEJ 23902M002", T0, OPEN)])
+    findings = sf.check_station_files(
+        sta=("X.STA", sta), blq=("X.BLQ", COPIED), coverage=_coverage({5: {"DAE2"}}), days=[5]
+    )
+    (f,) = findings
+    assert (f.kind, f.station, f.blocking) == ("missing_blq", "DAE2", True)
+    assert f.detail == "RINEX on DOY 005 but the name line under its header (line 16) names 'DAEJ'"
+
+
+def test_a_misnamed_block_for_a_station_without_data_only_warns():
+    sta = sta_text([("DAE2 23902M003", T0, OPEN), ("DAEJ 23902M002", T0, OPEN)])
+    findings = sf.check_station_files(
+        sta=("X.STA", sta), blq=("X.BLQ", COPIED), coverage=_coverage({5: {"DAEJ"}}), days=[5]
+    )
+    assert [(f.kind, f.station, f.blocking) for f in findings] == [("blq_name_line", "DAE2", False)]
+
+
+def test_a_correct_block_after_a_misnamed_one_is_read():
+    text = _blq_with(_blq_block("DAE2", named="DAEJ"), _blq_block("DAE2"))
+    assert sf.blq_status(text, "DAE2") == "ok"
+
+
+def test_a_name_line_with_the_rest_of_the_station_name_is_read():
+    """GTOCNL's other match: code + columns 3-12 of the name line = the
+    station's 14-character name."""
+    block = _blq_block("DAE2")
+    block[3] = "$$ 23902M003   RADI TANG"
+    text = _blq_with(block)
+    assert sf.blq_status(text, "DAE2") != "ok"
+    assert sf.blq_status(text, "DAE2", ["DAE2 23902M003"]) == "ok"
+    assert sf.check_blq(text, "X.BLQ", {"DAE2": {"DAE2 23902M003"}}) == []
 
 
 def test_an_overlap_blocks_only_a_station_with_data_over_the_days_to_run() -> None:
@@ -510,11 +582,13 @@ def test_a_full_name_mismatch_blocks_with_the_header_as_its_reason(newline):
 
 
 @NEWLINES
-def test_a_missing_abb_line_warns_and_never_blocks(newline):
+def test_a_station_with_data_and_no_abb_line_blocks(newline):
+    """PHSUP 2026 DOY 230: RXOBV3 stopped with `Station not found in
+    abbreviation table` for DAE2 23902M003, reported here as a warning then."""
     findings = _presence(newline, abb=["AGUS AGUS"])
     (f,) = findings
-    assert (f.file, f.kind, f.station, f.blocking) == ("X.ABB", "missing_abb", "PTAG", False)
-    assert f.detail == "RINEX on DOY 010-011 but no line for 'PTAG 22006M005' (warning only)"
+    assert (f.file, f.kind, f.station, f.blocking) == ("X.ABB", "missing_abb", "PTAG", True)
+    assert f.detail == "RINEX on DOY 010-011 but no line for 'PTAG 22006M005'"
     # A bare-code ABB line is not the station either: name_listed's rule.
     assert _presence(newline, abb=["AGUS AGUS", "PTAG"])[0].station == "PTAG"
     assert _presence(newline, abb=["AGUS AGUS", "PTAG 22006M005"]) == []
@@ -526,11 +600,11 @@ def test_a_stray_atl_header_beside_a_correct_block_only_warns():
     assert (f.kind, f.station, f.blocking) == ("atl_name", "PTAG", False)
 
 
-def test_without_a_datapool_scan_every_station_missing_from_the_atl_blocks():
+def test_without_a_datapool_scan_every_station_missing_from_the_atl_or_abb_blocks():
     findings = _presence("\n", atl=["AGUS AGUS"], abb=["AGUS AGUS"], coverage=False)
     assert sorted((f.kind, f.station, f.blocking) for f in findings) == [
-        ("missing_abb", "IDLE", False),
-        ("missing_abb", "PTAG", False),
+        ("missing_abb", "IDLE", True),
+        ("missing_abb", "PTAG", True),
         ("missing_atl", "IDLE", True),
         ("missing_atl", "PTAG", True),
     ]

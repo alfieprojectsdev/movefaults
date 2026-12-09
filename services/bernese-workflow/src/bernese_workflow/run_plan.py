@@ -217,8 +217,10 @@ def check_station_files_for_pcf(
 
     ABB has no PCF variable of its own: R2S_COP copies ${V_CRDINF}.ABB beside
     the CRD (the EXAMPLE tarball ships EXAMPLE.{CRD,VEL,ABB}_REF together, and
-    scripts/check_ref_coverage.py resolves it the same way). Its findings only
-    warn, so an ABB that cannot be read is a warning finding, not a problem.
+    scripts/check_ref_coverage.py resolves it the same way). A station missing
+    from it blocks (station_files.check_abb_presence), but an ABB that cannot
+    be read is a warning finding, not a problem: its path is inferred here,
+    not named by the PCF, and a wrong inference should not refuse a run.
     """
     problems: list[str] = []
     sources: list[str] = []

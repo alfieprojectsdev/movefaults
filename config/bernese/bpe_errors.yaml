@@ -89,16 +89,21 @@ entries:
       Bernese found no readable ocean loading block for STATION NAME in the
       .BLQ named in FILE NAME. The station can be visibly present and still
       "not found". Known causes: the block is indented one column left; the
-      block sits after the "$$ END TABLE" line; or the station is missing.
+      block sits after the "$$ END TABLE" line; the block's name line, the
+      third line under its header ("$$ DAEJ,   RADI TANG ..."), names another
+      station, which happens when a block is copied from another station and
+      only its header is changed; or the station is missing.
     remedy: >
-      Run scripts/check_ref_coverage.py --pcf <PCF> --stations <station list>.
-      It reports which case it is. Fix the source file in $D/REF54 named by the
+      Run scripts/check_ref_coverage.py --pcf <PCF> --stations <station list>,
+      or bernese-run-year --plan, which also checks the name line. It reports
+      which case it is. Fix the source file in $D/REF54 named by the
       PCF's V_BLQINF, not only the campaign's STA copy: R2S_COP copies the
       campaign's reference files from $D/REF54 at the start of every run.
     confirm: check_ref_coverage.py exits 0, then the day completes
     source: >
       session log 25.2 attempt 4 (PTTN, CALU, URDT); SETTLED.md section 2, BLQ
-      rows
+      rows; PHSUP 2026 DOY 230, 2026-12-09 (DAE2 block copied from DAEJ, its
+      name line still "$$ DAEJ,")
 
   - emitter: GTATML
     message: ATMOSPHERIC TIDAL LOADING CORRECTION VALUES NOT FOUND
@@ -130,6 +135,26 @@ entries:
       End the .ATL with a blank line after the last block, and check the line
       endings (cat -A shows a doubled ^M). Fix the file in $D/REF54.
     source: session log 25.2 attempt 3; SETTLED.md seven-reference-types row
+
+  - emitter: RXOBABBR
+    message: Station not found in abbreviation table
+    scope: configuration
+    status: established
+    diagnosis: >
+      RXOBV3 found no line for the station (Station name, the full STA name)
+      in the abbreviation table named below it, and R2S_GEN's RXOBV3.INP sets
+      ABBUPD to ERROR, so it stops instead of adding one. A new station, or a
+      fiducial renamed by the IGS (DAEJ to DAE2), is the usual cause.
+    remedy: >
+      Add a line to the .ABB in $D/REF54 named by the PCF's V_CRDINF
+      (${V_CRDINF}.ABB): the 16-column station name, then a 4-character and a
+      2-character abbreviation that no other line in the file uses. Keep the
+      file's line endings. R2S_COP copies it into the campaign at the start of
+      every run.
+    confirm: bernese-run-year --plan shows no missing_abb problem, then the day completes
+    source: >
+      PHSUP 2026 DOY 230, 2026-12-09 (DAE2 23902M003, added as the successor
+      to DAEJ); bernese-check-stations had reported it as a warning
 
   - emitter: OPNERR
     message: OPEN FAILED

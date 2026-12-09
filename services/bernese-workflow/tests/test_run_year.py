@@ -880,7 +880,8 @@ def test_a_redo_plans_its_solved_day_as_unsolved_so_the_checks_see_it(cli_env) -
 
 @pytest.mark.skipif(sys.platform == "win32", reason="fcntl locks are POSIX")
 def test_an_unreadable_abb_warns_and_the_run_goes_ahead(cli_env, monkeypatch, capsys) -> None:
-    """ABB findings never block, including the file being absent."""
+    """An ABB that cannot be read only warns: run_plan infers its path from
+    V_CRDINF. A station missing from a readable ABB blocks (test_station_files)."""
     import bernese_workflow.run_year as ry
 
     _ref(cli_env, "PHR.ABB").unlink()
