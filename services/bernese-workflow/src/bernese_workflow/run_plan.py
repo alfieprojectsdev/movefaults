@@ -61,7 +61,8 @@ _PCF_TABLE_END_RE = re.compile(r"^(PID\s+USER\b|VARIABLE\b)")
 _MAXPAR_RE = re.compile(r'^MAXPAR\s+\d+\s+"(\d+)"', re.MULTILINE)
 _PCF_STEP_RE = re.compile(r"^\d{3}\s+(\S+)\s+(\S+)")
 _ABBUPD_RE = re.compile(r'^ABBUPD\s+\d+\s+"([^"]*)"', re.MULTILINE)
-_ABBREV_RE = re.compile(r'^ABBREV\s+\d+\s+"([^"]*)"', re.MULTILINE)
+# A selwin field with no file is written `ABBREV 0`, with no quotes.
+_ABBREV_RE = re.compile(r'^ABBREV\s+(?:\d+\s+"([^"]*)"|0)\s*$', re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -361,7 +362,7 @@ def rxobv3_abbupd(opt_root: Path, pcf_text: str) -> tuple[str, str]:
             values.append(None)
             continue
         table, upd = _ABBREV_RE.search(text), _ABBUPD_RE.search(text)
-        if table and not table.group(1).strip():
+        if table and not (table.group(1) or "").strip():
             values.append("NONE")  # no abbreviation table: ABBUPD is inactive
         elif table and not table.group(1).strip().endswith("$(CRDINF).ABB"):
             values.append("OTHER")

@@ -172,6 +172,16 @@ def _blq_header_code(line: str) -> str | None:
     return None
 
 
+_CUT_SHORT = "is missing: the block ends before its third line"
+
+
+def _name_line_problem(header_line: int, wrong: str) -> str:
+    """blq_name_line's phrase as a sentence, citing the line it is about (1-based)."""
+    if wrong == _CUT_SHORT:
+        return f"the block headed on line {header_line} has no name line: it ends too soon"
+    return f"the name line under its header (line {header_line + 3}) {wrong}"
+
+
 def blq_name_line(lines: list[str], header: int, full_names: Iterable[str] = ()) -> str | None:
     """What is wrong with the name line of the block at ``lines[header]``, as a
     phrase ("names 'DAEJ'"), or None when the name line is what GTOCNL wants.
@@ -188,7 +198,7 @@ def blq_name_line(lines: list[str], header: int, full_names: Iterable[str] = ())
     code = lines[header][2:6]
     below = lines[header + 1 : header + 4]
     if len(below) < 3 or any(x.startswith(_END_TABLE) for x in below):
-        return "is missing: the block ends before its third line"
+        return _CUT_SHORT
     # Fortran's A10 reads a short line as if padded with blanks.
     line = below[2].ljust(12)
     if line[3:7] == code or any(code + line[2:12] == n[:14].ljust(14) for n in full_names):
@@ -201,16 +211,21 @@ def blq_name_line(lines: list[str], header: int, full_names: Iterable[str] = ())
 def blq_status(text: str, code: str, full_names: Iterable[str] = ()) -> str:
     """'ok', 'after END TABLE', 'indented 1 column', a name line naming another
     station (see blq_name_line), or 'absent'. ``full_names``: the station's STA
-    names, for GTOCNL's 14-character match."""
+    names, for GTOCNL's 14-character match.
+
+    After a header whose name line fails, GTOCNL reads on from the line after
+    the name line, so a header among the three lines below it is never seen
+    (a header line duplicated by a copy-paste)."""
     seen_end = False
     found_after = misindented = False
-    misnamed: tuple[int, str] | None = None
+    misnamed: str | None = None
+    skip_to = 0  # GTOCNL resumes here after a failed name line
     lines = split_lines(text)
     for index, line in enumerate(lines):
         if line.startswith(_END_TABLE):
             seen_end = True
             continue
-        if line.startswith("$$"):
+        if line.startswith("$$") or index < skip_to:
             continue
         if _blq_header_code(line) == code:
             if seen_end:
@@ -219,7 +234,8 @@ def blq_status(text: str, code: str, full_names: Iterable[str] = ()) -> str:
             other = blq_name_line(lines, index, full_names)
             if other is None:
                 return "ok"
-            misnamed = misnamed or (index + 4, other)
+            misnamed = misnamed or _name_line_problem(index + 1, other)
+            skip_to = index + 4
         elif (
             line[1:5] == code
             and line[:1] == " "
@@ -229,8 +245,15 @@ def blq_status(text: str, code: str, full_names: Iterable[str] = ()) -> str:
         ):
             misindented = True
     if misnamed:
-        why = f"the name line under its header (line {misnamed[0]}) {misnamed[1]}"
-        return f"{why}; another block is after END TABLE" if found_after else why
+        also = [
+            note
+            for note, seen in (
+                ("another block is after END TABLE", found_after),
+                ("another block is indented 1 column", misindented),
+            )
+            if seen
+        ]
+        return "; ".join([misnamed, *also])
     if found_after:
         return "after END TABLE"
     if misindented:
@@ -462,15 +485,19 @@ def check_blq(text: str, label: str, names: Mapping[str, set[str]] | None = None
     lines = split_lines(text)
     out = []
     above: set[str] = set()  # codes with a block above the marker that Bernese reads
+    skip_to: dict[str, int] = {}  # per code: GTOCNL resumes here after a failed name line
     for code, number in ((c, n) for c, n, after in headers if not after):
+        if code in above or number < skip_to.get(code, 0):
+            continue  # GTOCNL stopped at an earlier block, or never sees this header
         wrong = blq_name_line(lines, number - 1, (names or {}).get(code, ()))
         if wrong is None:
             above.add(code)
             continue
+        skip_to[code] = number + 4
         out.append(
             Finding(label, "blq_name_line", code,
-                    f"line {number + 3}: the name line under header {code} {wrong}, "
-                    "so Bernese skips this block (warning only)", False)
+                    f"{_name_line_problem(number, wrong)}, so Bernese skips this block "
+                    "(warning only)", False)
         )  # fmt: skip
     for code, number in ((c, n) for c, n, after in headers if after):
         note = (

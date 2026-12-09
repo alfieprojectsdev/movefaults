@@ -466,7 +466,7 @@ def test_a_block_whose_name_line_names_another_station_is_not_read():
     )
     (f,) = sf.check_blq(COPIED, "X.BLQ")
     assert (f.kind, f.station, f.blocking) == ("blq_name_line", "DAE2", False)
-    assert f.detail.startswith("line 16: the name line under header DAE2 names 'DAEJ'")
+    assert f.detail.startswith("the name line under its header (line 16) names 'DAEJ', so Bernese")
 
 
 def test_a_misnamed_block_blocks_a_station_with_data_once():
@@ -550,9 +550,25 @@ def test_the_name_line_is_read_as_gtocnl_reads_it():
     assert sf.blq_status(_blq_with(bare), "PTAG", ["PTAG 22006M005"]) != "ok"
 
 
+def test_a_header_line_duplicated_by_a_copy_is_not_read():
+    """GTOCNL takes the first header, reads its third line below (a comment
+    here), fails, and reads on after it: the second header is never seen."""
+    block = _blq_block("DAE2")
+    text = _blq_with([block[0], *block])
+    assert sf.blq_status(text, "DAE2") != "ok"
+    assert [f.station for f in sf.check_blq(text, "X.BLQ")] == ["DAE2"]
+
+
+def test_a_misnamed_block_beside_an_indented_one_names_both():
+    text = _blq_with(_blq_block("DAE2", named="DAEJ"), [" DAE2               DAE2"])
+    assert sf.blq_status(text, "DAE2").endswith("; another block is indented 1 column")
+
+
 def test_a_block_cut_short_by_the_marker_is_described_as_such():
     text = _blq_with(_blq_block("DAE2")[:2], ["$$ END TABLE"])
-    assert "is missing: the block ends before its third line" in sf.blq_status(text, "DAE2")
+    assert sf.blq_status(text, "DAE2") == (
+        "the block headed on line 3 has no name line: it ends too soon"
+    )
 
 
 def test_an_overlap_blocks_only_a_station_with_data_over_the_days_to_run() -> None:

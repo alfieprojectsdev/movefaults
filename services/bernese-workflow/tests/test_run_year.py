@@ -918,7 +918,7 @@ def test_a_missing_abb_line_blocks_only_where_rxobv3_stops_on_it(
     [
         ('ABBREV 1  "./DUMMY/STA/$(CRDINF).ABB"\nABBUPD 1  "ERROR"\n', "ERROR"),
         ('ABBREV 1  "./DUMMY/STA/$(CRDINF).ABB"\nABBUPD 1  "UPDATE+"\n', "UPDATE"),
-        ('ABBREV 1  ""\nABBUPD 1  "ERROR"\n', "none"),  # ABBUPD inactive
+        ('ABBREV 0\nABBUPD 1  "ERROR"\n', "none"),  # no table: ABBUPD inactive
         ('ABBREV 1  "./DUMMY/STA/$(ABBINF).ABB"\nABBUPD 1  "ERROR"\n', "other"),
         ('ABBREV 1  "./DUMMY/STA/$(CRDINF).ABB"\n', "unknown"),
     ],
