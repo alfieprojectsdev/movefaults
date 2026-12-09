@@ -171,16 +171,6 @@ def test_short_days_counts_only_reference_stations():
     assert short == [(1, 1, ["PIMO"])]
 
 
-def test_dae2_counts_and_daejeon_counts_once():
-    """DAE2 continues DAEJ from 2026 DOY 230. A day with both still has one
-    Daejeon site, not two references."""
-    cov = Coverage(year=2026)
-    cov.by_day[240] = {"DAE2", "PIMO", "DARW"}
-    cov.by_day[241] = {"DAE2", "DAEJ", "PIMO"}
-    short = cov.short_days(DEFAULT_REFERENCE_STATIONS, 3, 240, 241)
-    assert short == [(241, 2, ["DAE2", "DAEJ", "PIMO"])]
-
-
 def test_days_with_no_data_at_all_are_reported_as_short():
     cov = Coverage(year=2025)
     short = cov.short_days(DEFAULT_REFERENCE_STATIONS, 3, 10, 12)

@@ -49,12 +49,13 @@ FROM="${2:?usage: $0 <year> <doy_from> <doy_to> [--dry-run]}"
 TO="${3:?usage: $0 <year> <doy_from> <doy_to> [--dry-run]}"
 DRY="${4:-}"
 
-# The nine-character IGS station IDs used by the LUZON campaign. AIRA is
+# The nine-character IGS station IDs fetched as fiducials. A campaign uses one
+# only if its station files (and IGS20_R) carry it; see DAE2 below. AIRA is
 # included because the staged set carries it, even though the daily REF_*.FIX
 # files have not selected it as a constraint.
 # DAE2 (23902M003) continues DAEJ (23902M002) at Daejeon. BKG has DAEJ until
 # 2026 DOY 229 and DAE2 beside it since at least 2023 (checked 2026-12-09).
-# Each is fetched only on its own side of DOY 229/230 (daejeon_has): DAEJ has
+# Each is fetched only on its own side of DOY 229/230 (fetch_on_day): DAEJ has
 # nothing after, and DAE2 before would put two Daejeon antennas in the datum
 # of an earlier day rerun on gps3, where DAE2 is now a reference station.
 # Fetching DAE2 does not by itself put it in the datum: the campaign's STA,
@@ -66,10 +67,13 @@ BASE="https://igs.bkg.bund.de/root_ftp/IGS/obs"
 die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
 
 [[ $YEAR =~ ^[0-9]{4}$ ]] || die "year must be four digits, not '$YEAR'"
-[[ $FROM =~ ^[0-9]{1,3}$ && $TO =~ ^[0-9]{1,3}$ ]] || die "doy_from and doy_to must be days of the year"
+[[ $FROM =~ ^[0-9]{1,3}$ && $TO =~ ^[0-9]{1,3}$ ]] &&
+    ((10#$FROM >= 1 && 10#$FROM <= 10#$TO && 10#$TO <= 366)) ||
+    die "doy_from and doy_to must be days of the year, from not after to"
 
-# 0 if station $1 is to be fetched for day $2 of $YEAR (only DAEJ/DAE2 are gated).
-daejeon_has() {
+# 0 if station $1 is to be fetched for day $2 of $YEAR. Every station is,
+# except DAEJ and DAE2 outside their side of 2026 DOY 229/230.
+fetch_on_day() {
     local key=$((YEAR * 1000 + 10#$2))
     case "$1" in
         DAEJ*) [ "$key" -le 2026229 ] ;;
@@ -129,7 +133,7 @@ running=0
 for doy in $(seq "$FROM" "$TO"); do
     d3=$(printf '%03d' "$doy")
     for s in $STATIONS; do
-        daejeon_has "$s" "$doy" || continue
+        fetch_on_day "$s" "$doy" || continue
         f="${s}_R_${YEAR}${d3}0000_01D_30S_MO.crx.gz"
         if [ "$DRY" = "--dry-run" ]; then
             [ -s "$DEST/$f" ] || printf '  would fetch %s\n' "$f"

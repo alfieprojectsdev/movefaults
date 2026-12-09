@@ -42,15 +42,7 @@ import click
 
 # The IGS fiducials fetched by scripts/fetch_fiducial_obs.sh. Kept as 4-char
 # codes because that is what both RINEX 2 and RINEX 3 filenames start with.
-# Like AIRA, a code here is a fetched fiducial, not proof that the campaign's
-# files let Bernese use it: DAE2 is a reference station only where its
-# station-file and IGS20_R entries were added (PHSUP on gps3, 2026-12-09).
-DEFAULT_REFERENCE_STATIONS = ("AIRA", "ALIC", "DAE2", "DAEJ", "DARW", "MCIL", "PIMO", "PNGM")
-
-# Codes at one site: a day with both counts the site once. DAE2 continues DAEJ
-# at Daejeon from 2026 DOY 230, and the fetch gives a day only one of them,
-# but a datapool can hold files from elsewhere too.
-SAME_SITE = {"DAE2": "DAEJ"}
+DEFAULT_REFERENCE_STATIONS = ("AIRA", "ALIC", "DAEJ", "DARW", "MCIL", "PIMO", "PNGM")
 
 # Minimum reference stations for a Helmert transformation. Three is the floor,
 # not a comfortable number: it leaves zero redundancy, so one bad station takes
@@ -147,9 +139,8 @@ class Coverage:
         short: list[tuple[int, int, list[str]]] = []
         for doy in range(doy_from, last + 1):
             present = sorted(self.by_day.get(doy, set()) & refs)
-            count = len({SAME_SITE.get(s, s) for s in present})
-            if count < minimum:
-                short.append((doy, count, present))
+            if len(present) < minimum:
+                short.append((doy, len(present), present))
         return short
 
 
