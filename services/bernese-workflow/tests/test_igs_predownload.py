@@ -1,4 +1,5 @@
 """Tests for RH-007 — IGS product pre-download wiring + pre-flight verify + template."""
+
 from __future__ import annotations
 
 from datetime import datetime, timedelta
@@ -22,6 +23,7 @@ def _stage_product(orb: Path, year: int, doy: int, ac: str, content: str) -> Pat
 # ---------------------------------------------------------------------------
 # verify_igs_products
 # ---------------------------------------------------------------------------
+
 
 def test_verify_missing_when_empty(tmp_path):
     missing = verify_igs_products(tmp_path / "ORB", 2026, 87)
@@ -53,6 +55,7 @@ def test_verify_legacy_era_raises(tmp_path):
 # Template: FTP_DWLD retired
 # ---------------------------------------------------------------------------
 
+
 def test_template_has_no_ftp_dwld():
     tpl = (
         Path(__file__).resolve().parents[1] / "templates" / "basic_processing.pcf.j2"
@@ -67,13 +70,15 @@ def test_template_has_no_ftp_dwld():
 # prepare_campaign wiring (opt-in; prefetch mocked — no network)
 # ---------------------------------------------------------------------------
 
+
 def test_prepare_prefetch_disabled_by_default(tmp_path, monkeypatch):
     import bernese_workflow.campaign_builder as cb
     from bernese_workflow.backends import LinuxBPEBackend
 
     called = {"n": 0}
-    monkeypatch.setattr(cb, "prefetch_igs_products",
-                        lambda *a, **k: called.__setitem__("n", called["n"] + 1))
+    monkeypatch.setattr(
+        cb, "prefetch_igs_products", lambda *a, **k: called.__setitem__("n", called["n"] + 1)
+    )
 
     LinuxBPEBackend(
         bernese_root=tmp_path / "BERN54",
@@ -88,8 +93,11 @@ def test_prepare_prefetch_calls_and_verifies(tmp_path, monkeypatch):
     from bernese_workflow.backends import LinuxBPEBackend
 
     calls = {"prefetch": 0}
-    monkeypatch.setattr(cb, "prefetch_igs_products",
-                        lambda *a, **k: calls.__setitem__("prefetch", calls["prefetch"] + 1))
+    monkeypatch.setattr(
+        cb,
+        "prefetch_igs_products",
+        lambda *a, **k: calls.__setitem__("prefetch", calls["prefetch"] + 1),
+    )
     monkeypatch.setattr(cb, "verify_igs_products", lambda *a, **k: [])  # all present
 
     LinuxBPEBackend(

@@ -21,6 +21,7 @@ BPE) is the applied layer, wired separately — see the RH-005 remainder.
 Thresholds are heuristics (CODSPP code solutions sit around ~1 m RMS); they are
 parameters with documented defaults and must be tuned against real network runs.
 """
+
 from __future__ import annotations
 
 import re
@@ -38,18 +39,12 @@ _COORD_X_RE = re.compile(
     r"(-?\d+\.\d+)\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)"
 )
 # Y and Z rows have no leading station code (label is "(MARKER)" or blank).
-_COORD_YZ_RE = re.compile(
-    r"\b([YZ])\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)"
-)
+_COORD_YZ_RE = re.compile(r"\b([YZ])\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)")
 
 # CODXTR combined summary:
 #   "  72 FILES, MAX. RMS:    2.58 M    FOR STATION: PSRF 22032M001"
-_SUMMARY_MAXRMS_RE = re.compile(
-    r"MAX\.\s*RMS\s*:\s*([\d.]+)\s*M\s+FOR STATION:\s*([A-Z0-9]{4})"
-)
-_SUMMARY_MAXBAD_RE = re.compile(
-    r"MAX\.\s*BAD\s*:\s*([\d.]+)\s*%\s+FOR STATION:\s*([A-Z0-9]{4})"
-)
+_SUMMARY_MAXRMS_RE = re.compile(r"MAX\.\s*RMS\s*:\s*([\d.]+)\s*M\s+FOR STATION:\s*([A-Z0-9]{4})")
+_SUMMARY_MAXBAD_RE = re.compile(r"MAX\.\s*BAD\s*:\s*([\d.]+)\s*%\s+FOR STATION:\s*([A-Z0-9]{4})")
 
 
 @dataclass

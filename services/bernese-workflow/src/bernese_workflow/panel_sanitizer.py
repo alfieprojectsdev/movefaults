@@ -24,6 +24,7 @@ SCOPE: INP panel text only. Do NOT run separator conversion on ``SCRIPT/*.pl`` �
 a backslash in Perl is an escape, not a path separator, and blanket conversion
 would corrupt the script.
 """
+
 from __future__ import annotations
 
 import logging
@@ -73,16 +74,16 @@ _PCF_WAIT_RE = re.compile(r"WAIT=([\d ]+)")
 class PanelWarning:
     """A hazard the sanitizer refuses to auto-fix — needs deliberate remap."""
 
-    line: int          # 1-indexed source line
-    kind: str          # "foreign_abs_path" | "hardcoded_session" | "hardcoded_date"
-    text: str          # the offending line, stripped
+    line: int  # 1-indexed source line
+    kind: str  # "foreign_abs_path" | "hardcoded_session" | "hardcoded_date"
+    text: str  # the offending line, stripped
 
 
 @dataclass
 class SanitizeResult:
-    text: str                                       # separator-converted panel text
+    text: str  # separator-converted panel text
     warnings: list[PanelWarning] = field(default_factory=list)
-    changed: bool = False                           # any separator conversion applied
+    changed: bool = False  # any separator conversion applied
 
     @property
     def ok(self) -> bool:
@@ -92,8 +93,8 @@ class SanitizeResult:
 
 @dataclass
 class DanglingWait:
-    line: int          # 1-indexed line of the WAIT
-    pid: str           # referenced PID with no matching process definition
+    line: int  # 1-indexed line of the WAIT
+    pid: str  # referenced PID with no matching process definition
 
 
 def _is_comment(stripped: str) -> bool:
@@ -114,9 +115,9 @@ def _convert_separators_in_quotes(line: str) -> tuple[str, bool]:
         # Only touch values that are recognisably Bernese-relative paths.
         looks_like_bernese_path = "/" in val or "${" in val
         if not looks_like_bernese_path:
-            return m.group(0)          # e.g. "C:\Bernese\..." — flagged elsewhere
+            return m.group(0)  # e.g. "C:\Bernese\..." — flagged elsewhere
         if _DRIVE_ABS_RE.match(val):
-            return m.group(0)          # defensive: never convert a drive path
+            return m.group(0)  # defensive: never convert a drive path
         changed = True
         return '"' + val.replace("\\", "/") + '"'
 
@@ -174,9 +175,7 @@ def sanitize_panel_text(text: str) -> SanitizeResult:
 # The 5.2 columnar process row:  `511 ADDNEQ2   R2S_FIN   ANY   1 502 503`
 # PID, SCRIPT, OPT_DIR, CPU, F, then a bare space-separated WAIT list. There is
 # no `WAIT=` keyword anywhere in this dialect.
-_PCF_ROW_COLUMNAR_RE = re.compile(
-    r"^(\d{3})\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)(?:\s+([\d\s]+?))?\s*$"
-)
+_PCF_ROW_COLUMNAR_RE = re.compile(r"^(\d{3})\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)(?:\s+([\d\s]+?))?\s*$")
 
 
 def _defined_pids(lines: list[str]) -> set[str]:
@@ -221,7 +220,7 @@ def find_dangling_waits(pcf_text: str) -> list[DanglingWait]:
     for i, raw in enumerate(lines, start=1):
         stripped = raw.strip()
         if _PCF_PROCESS_TABLE_END_RE.match(stripped):
-            break                       # no WAIT lists below the process table
+            break  # no WAIT lists below the process table
         if _is_comment(stripped):
             continue
 
@@ -273,22 +272,22 @@ _PCF_52_NON_LABEL = ("SKIP", "CONT_ERR")
 def _special_row_params(raw: str) -> list[str]:
     """PARAM1..PARAM9 of a 5.2 special-actions row, by BSW's column layout."""
     line = raw.rstrip("\r\n")
-    return [line[26 + 9 * k: 34 + 9 * k].strip() for k in range(9)]
+    return [line[26 + 9 * k : 34 + 9 * k].strip() for k in range(9)]
 
 
 @dataclass
 class DanglingJump:
-    line: int          # 1-indexed line of the reference
-    keyword: str       # NEXTJOB or PARALLEL
-    pid: str           # referenced PID (or a 5.2 special-action row's own PID)
-                       # with no process definition; may be a malformed token,
-                       # verbatim. A 5.2 PARALLEL label is reported without `$`;
-                       # a 5.2 keyword outside PARAM1 reports what PARAM1 holds
+    line: int  # 1-indexed line of the reference
+    keyword: str  # NEXTJOB or PARALLEL
+    pid: str  # referenced PID (or a 5.2 special-action row's own PID)
+    # with no process definition; may be a malformed token,
+    # verbatim. A 5.2 PARALLEL label is reported without `$`;
+    # a 5.2 keyword outside PARAM1 reports what PARAM1 holds
 
 
 @dataclass
 class JumpCheck:
-    checked: int                 # references inspected; see find_dangling_jumps
+    checked: int  # references inspected; see find_dangling_jumps
     dangling: list[DanglingJump]
 
 
@@ -313,7 +312,7 @@ def find_dangling_jumps(pcf_text: str) -> JumpCheck:
     checked = 0
     dangling: list[DanglingJump] = []
     in_special = False
-    labels: dict[str, list[str]] = {}   # 5.2 PARAM1 label -> owners, read so far
+    labels: dict[str, list[str]] = {}  # 5.2 PARAM1 label -> owners, read so far
 
     def check(i: int, keyword: str, pid: str) -> None:
         nonlocal checked
@@ -324,7 +323,7 @@ def find_dangling_jumps(pcf_text: str) -> JumpCheck:
     for i, raw in enumerate(lines, start=1):
         stripped = raw.strip()
         if _PCF_VARIABLE_TABLE_RE.match(stripped):
-            break                       # no jumps in the variable table
+            break  # no jumps in the variable table
         if _PCF_SPECIAL_TABLE_RE.match(stripped):
             in_special = True
             continue
@@ -339,7 +338,7 @@ def find_dangling_jumps(pcf_text: str) -> JumpCheck:
             params = _special_row_params(raw)
             keyword = params[0]
             if keyword not in _PCF_JUMP_KEYWORDS:
-                if (wm := _PCF_JUMP_WORD_RE.search(raw[4:])):
+                if wm := _PCF_JUMP_WORD_RE.search(raw[4:]):
                     # BSW reads a jump only from PARAM1; one anywhere else is a
                     # broken jump, not an absent one.
                     checked += 1
@@ -358,7 +357,7 @@ def find_dangling_jumps(pcf_text: str) -> JumpCheck:
                 owners = labels.get(params[1])
                 checked += 1
                 if owners:
-                    owners.pop(0)       # BSW consumes the label when it matches
+                    owners.pop(0)  # BSW consumes the label when it matches
                 else:
                     dangling.append(DanglingJump(i, keyword, params[1].removeprefix("$")))
             continue
@@ -401,9 +400,7 @@ def set_addneq2_maxpar(text: str, value: int) -> tuple[str, bool]:
     """
     if value <= 0:
         raise ValueError(f"MAXPAR must be > 0, got {value}")
-    new_text, n = _MAXPAR_RE.subn(
-        lambda m: f"{m.group(1)}{value}{m.group(3)}", text
-    )
+    new_text, n = _MAXPAR_RE.subn(lambda m: f"{m.group(1)}{value}{m.group(3)}", text)
     return new_text, n > 0
 
 
@@ -469,7 +466,7 @@ def provision_opt_dir(
         target = dest / rel
 
         if path.suffix.upper() != ".INP":
-            planned.append((target, "copy", path))    # scripts etc. — verbatim
+            planned.append((target, "copy", path))  # scripts etc. — verbatim
             continue
 
         result = sanitize_panel_text(path.read_text(encoding="ascii", errors="replace"))
@@ -487,7 +484,9 @@ def provision_opt_dir(
             if current is not None and current > wanted:
                 logger.info(
                     "%s: keeping existing MAXPAR %d (computed %d would lower it)",
-                    rel, current, wanted,
+                    rel,
+                    current,
+                    wanted,
                 )
             else:
                 out_text, _ = set_addneq2_maxpar(out_text, wanted)

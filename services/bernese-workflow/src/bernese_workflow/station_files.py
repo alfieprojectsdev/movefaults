@@ -51,7 +51,10 @@ GTATML stops the run with NOT FOUND (PHDEN DOY 200, docs/SETTLED.md section
 one blocks. A station with RINEX in the days to run and no ABB line blocks
 too, as does every STA station without a datapool scan (see below). A BLQ
 block whose name line names another station is a warning on its own, and
-blocks through the RINEX check when the station has data and no other block.
+blocks through the RINEX check when the station has data and no other block;
+without a datapool scan it blocks for every STA station with no other
+readable block, as ATL and ABB gaps do. Misnamed blocks for codes outside the
+STA are one warning, since a shared national BLQ can hold many.
 A stray ATL header beside a correct block is a warning. A reversed
 window and an unreadable date are warnings: what Bernese does with them has
 not been observed, so they are reported rather than allowed to refuse a run.
@@ -63,11 +66,13 @@ ABB BLOCKS SINCE A FAILURE WAS RECORDED
 A missing ABB line was a warning until a run failed on one: PHSUP 2026 DOY 230
 (2026-12-09) stopped in RXOBV3 with `*** SR RXOBABBR: Station not found in
 abbreviation table` for DAE2 23902M003, which this check had reported as a
-warning. The row is in config/bernese/bpe_errors.yaml. R2S_GEN's RXOBV3.INP,
-the option directory every production PCF here runs RXOBV3 from, sets ABBUPD
-to ERROR; a PCF whose RXOBV3 runs with ABBUPD UPDATE adds the line itself and
-would be blocked needlessly. An ABB that cannot be read stays a warning in
-run_plan: the path is inferred from V_CRDINF, not named by the PCF.
+warning. The row is in config/bernese/bpe_errors.yaml. RXOBV3 stops only
+when its RXOBV3.INP sets ABBUPD to ERROR, as R2S_GEN's does; with UPDATE it
+adds the line itself. This module blocks, as R2S_GEN would; run_plan
+(scope_missing_abb) reads the setting from the PCF's RXOBV3 steps and turns
+the finding into a warning unless one of them is ERROR. The standalone CLI has
+no PCF, so it blocks. An ABB that cannot be read stays a warning in run_plan:
+the path is inferred from V_CRDINF, not named by the PCF.
 
 SHARED READERS
 The STA rows come from rinex_header_validator.sta_type002_rows, the RINEX
@@ -182,6 +187,9 @@ def blq_name_line(lines: list[str], header: int, full_names: Iterable[str] = ())
     """
     code = lines[header][2:6]
     line = lines[header + 3] if header + 3 < len(lines) else ""
+    below = lines[header + 1 : header + 4]
+    if len(below) < 3 or any(x.startswith(_END_TABLE) or not x.strip() for x in below):
+        return "is missing: the block ends before its third line"
     if line[3:7] == code or any(code + line[2:12] == n[:14].ljust(14) for n in full_names):
         return None
     if line.startswith("$$") and line[3:7].strip():
@@ -845,6 +853,17 @@ def check_station_files(
                 blocked.add(f.station)
             kept.append(f)
         out = kept
+    # Misnamed blocks for codes outside the STA cannot affect this campaign:
+    # one warning for all of them, as check_atl_presence gathers its stations.
+    other = sorted({f.station for f in out if f.kind == "blq_name_line" and f.station not in names})
+    if other:
+        label = blq[0] if blq else "BLQ"
+        out = [f for f in out if not (f.kind == "blq_name_line" and f.station not in names)]
+        out.append(
+            Finding(label, "blq_name_line", "-",
+                    f"{len(other)} block(s) for codes not in the STA have a name line naming "
+                    f"another station (warning only): {', '.join(other)}", False)
+        )  # fmt: skip
     return out
 
 

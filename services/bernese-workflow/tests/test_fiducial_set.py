@@ -1,4 +1,5 @@
 """Tests for fiducial-set resolution and recording (GEO-001)."""
+
 import hashlib
 from pathlib import Path
 
@@ -30,10 +31,7 @@ PIMO 22003M001
 PNGM 50201M001
 """
 
-PANEL_FROM_FILE = (
-    'FREESTA 1  "FROM_FILE"\n'
-    'FREESTA_F 1  "${P}/PHIVOLCS\\STA\\REF190110.FIX"\n'
-)
+PANEL_FROM_FILE = 'FREESTA 1  "FROM_FILE"\nFREESTA_F 1  "${P}/PHIVOLCS\\STA\\REF190110.FIX"\n'
 
 
 def _panel(tmp_path: Path, body: str, name: str = "ADDNEQ2.INP") -> Path:
@@ -54,6 +52,7 @@ def _fix(tmp_path: Path, body: str = SAMPLE_FIX) -> Path:
 # Panel reading
 # ---------------------------------------------------------------------------
 
+
 def test_extract_reads_mode_and_file():
     mode, fix = extract_freesta_reference(PANEL_FROM_FILE)
     assert mode == "FROM_FILE"
@@ -61,16 +60,13 @@ def test_extract_reads_mode_and_file():
 
 
 def test_extract_returns_none_when_absent():
-    assert extract_freesta_reference("SOMETHING 1  \"else\"\n") == (None, None)
+    assert extract_freesta_reference('SOMETHING 1  "else"\n') == (None, None)
 
 
 def test_extract_ignores_related_keys():
     """FREESTA_L / FREESTA_G are different datum modes, not the file."""
     mode, fix = extract_freesta_reference(
-        'FREESTA 1  "FROM_FILE"\n'
-        'FREESTA_L 0\n'
-        'FREESTA_G 0\n'
-        'FREESTA_F 1  "${P}/STA/X.FIX"\n'
+        'FREESTA 1  "FROM_FILE"\nFREESTA_L 0\nFREESTA_G 0\nFREESTA_F 1  "${P}/STA/X.FIX"\n'
     )
     assert mode == "FROM_FILE"
     assert fix == "${P}/STA/X.FIX"
@@ -79,6 +75,7 @@ def test_extract_ignores_related_keys():
 # ---------------------------------------------------------------------------
 # Path resolution
 # ---------------------------------------------------------------------------
+
 
 def test_resolve_expands_variable_and_converts_separators():
     got = resolve_panel_path("${P}/PHIVOLCS\\STA\\REF190110.FIX", {"P": "/campaigns"})
@@ -99,9 +96,15 @@ def test_resolve_names_the_missing_variable():
 # .FIX parsing
 # ---------------------------------------------------------------------------
 
+
 def test_parse_fix_reads_stations_in_order(tmp_path):
     assert parse_fix_file(_fix(tmp_path)) == (
-        "ALIC", "DAEJ", "DARW", "MCIL", "PIMO", "PNGM",
+        "ALIC",
+        "DAEJ",
+        "DARW",
+        "MCIL",
+        "PIMO",
+        "PNGM",
     )
 
 
@@ -131,6 +134,7 @@ def test_parse_fix_raises_on_unreadable(tmp_path):
 # ---------------------------------------------------------------------------
 # End to end
 # ---------------------------------------------------------------------------
+
 
 def test_load_records_hash_and_stations(tmp_path):
     fix = _fix(tmp_path)
@@ -169,7 +173,7 @@ def test_load_raises_when_file_missing(tmp_path):
     BPE proceeds on a different datum definition when the station-selection
     file is absent, and the resulting coordinates look entirely normal.
     """
-    panel = _panel(tmp_path, PANEL_FROM_FILE)   # no .FIX written
+    panel = _panel(tmp_path, PANEL_FROM_FILE)  # no .FIX written
     with pytest.raises(FiducialSetError, match="not a readable file"):
         load_fiducial_set(panel, {"P": str(tmp_path)})
 
@@ -190,6 +194,7 @@ def test_load_raises_on_non_addneq2_panel(tmp_path):
 # The panels actually committed here
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.skipif(not REAL_PANELS.exists(), reason="panels not present")
 def test_committed_panels_all_define_datum_from_file():
     """Every ADDNEQ2 panel in the Luzon config uses FROM_FILE.
@@ -200,9 +205,7 @@ def test_committed_panels_all_define_datum_from_file():
     panels = sorted(REAL_PANELS.glob("*/ADDNEQ2.INP"))
     assert panels, "expected ADDNEQ2 panels under the Luzon OPT tree"
     for panel in panels:
-        mode, fix = extract_freesta_reference(
-            panel.read_text(encoding="utf-8", errors="replace")
-        )
+        mode, fix = extract_freesta_reference(panel.read_text(encoding="utf-8", errors="replace"))
         assert mode == "FROM_FILE", f"{panel.parent.name} uses FREESTA={mode}"
         assert fix, f"{panel.parent.name} has FREESTA=FROM_FILE but no file"
 
@@ -220,9 +223,7 @@ def test_committed_panels_reference_a_frozen_fiducial_file():
     """
     refs = {}
     for panel in sorted(REAL_PANELS.glob("*/ADDNEQ2.INP")):
-        _, fix = extract_freesta_reference(
-            panel.read_text(encoding="utf-8", errors="replace")
-        )
+        _, fix = extract_freesta_reference(panel.read_text(encoding="utf-8", errors="replace"))
         refs[panel.parent.name] = fix.rsplit("\\", 1)[-1].rsplit("/", 1)[-1]
 
     assert refs.get("R2S_FIN") == "REF190110.FIX"

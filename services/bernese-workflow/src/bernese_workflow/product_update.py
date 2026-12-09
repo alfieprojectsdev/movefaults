@@ -250,11 +250,17 @@ def status_path(state: Path | None = None) -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--since", type=dt.date.fromisoformat, help="fill back to this date, YYYY-MM-DD")
-    ap.add_argument("--lookback", type=int, default=LOOKBACK_DAYS, help="days back to check nightly")
+    ap.add_argument(
+        "--since", type=dt.date.fromisoformat, help="fill back to this date, YYYY-MM-DD"
+    )
+    ap.add_argument(
+        "--lookback", type=int, default=LOOKBACK_DAYS, help="days back to check nightly"
+    )
     ap.add_argument("--late-days", type=int, default=LATE_DAYS)
     ap.add_argument("--state", type=Path, default=None, help="the worker's state directory")
-    ap.add_argument("--dry-run", action="store_true", help="print what it would fetch; write nothing")
+    ap.add_argument(
+        "--dry-run", action="store_true", help="print what it would fetch; write nothing"
+    )
     args = ap.parse_args(argv)
 
     home = Path.home()

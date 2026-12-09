@@ -1,4 +1,5 @@
 """PCFContext, and the GPSEST troposphere drift check (GEO-003)."""
+
 import re
 from pathlib import Path
 
@@ -39,6 +40,7 @@ def _read_troposphere(panel: Path) -> TroposphereSettings:
 # PCFContext itself
 # ---------------------------------------------------------------------------
 
+
 def test_to_dict_stringifies_every_field():
     d = PCFContext(v_crdinf="PIVSMIND", v_rnxdir="PIVSMIND").to_dict()
     assert all(isinstance(v, str) for v in d.values())
@@ -55,6 +57,7 @@ def test_clustering_defaults_are_unchanged():
 # ---------------------------------------------------------------------------
 # Troposphere drift
 # ---------------------------------------------------------------------------
+
 
 def test_declared_table_covers_every_gpsest_panel():
     panels = {p.parent.name for p in LUZON_OPT.glob("*/GPSEST.INP")}
@@ -93,9 +96,7 @@ def test_the_known_divergence_is_still_present_and_recorded():
     assert mapping_functions == {"COSZ", "WET_GMF", "WET_NIELL"}
 
     assert LUZON_TROPOSPHERE["R2S_FIN"].numpar == "01 00 00"
-    upstream = {
-        name: s.numpar for name, s in LUZON_TROPOSPHERE.items() if name != "R2S_FIN"
-    }
+    upstream = {name: s.numpar for name, s in LUZON_TROPOSPHERE.items() if name != "R2S_FIN"}
     assert set(upstream.values()) == {"02 00 00"}
 
 
@@ -124,8 +125,7 @@ def test_the_declared_table_is_documented_as_describing_the_52_tree():
     stays attached to the code.
     """
     src = (
-        REPO_ROOT / "services" / "bernese-workflow" / "src" / "bernese_workflow"
-        / "pcf_context.py"
+        REPO_ROOT / "services" / "bernese-workflow" / "src" / "bernese_workflow" / "pcf_context.py"
     ).read_text(encoding="utf-8")
     assert "WET_GMF3" in src, (
         "the note recording that the live 5.4 tree uses WET_GMF3 has been "

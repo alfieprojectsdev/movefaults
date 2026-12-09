@@ -1,4 +1,5 @@
 """Tests for BPE backend implementations — no Perl, no filesystem side effects."""
+
 from __future__ import annotations
 
 import os
@@ -21,6 +22,7 @@ from bernese_workflow.backends import (
 # ---------------------------------------------------------------------------
 # _parse_bpe_output
 # ---------------------------------------------------------------------------
+
 
 def test_bpe_result_success():
     result = _parse_bpe_output("processing...\nBPE finished\n")
@@ -74,6 +76,7 @@ def test_missing_metrics_are_none():
 # LinuxBPEBackend.prepare_campaign
 # ---------------------------------------------------------------------------
 
+
 def test_linux_backend_prepare_creates_subdirs(tmp_path):
     backend = LinuxBPEBackend(
         bernese_root=tmp_path / "BERN54",
@@ -90,6 +93,7 @@ def test_linux_backend_prepare_creates_subdirs(tmp_path):
 # ---------------------------------------------------------------------------
 # LinuxBPEBackend.collect_outputs
 # ---------------------------------------------------------------------------
+
 
 def test_collect_outputs_single_match(tmp_path):
     backend = LinuxBPEBackend(
@@ -139,6 +143,7 @@ def test_collect_outputs_empty(tmp_path):
 # compute_maxpar (gap #10)
 # ---------------------------------------------------------------------------
 
+
 def test_compute_maxpar_floor_for_small_networks():
     # 10 stations × 4 + 500 = 540, below the 1000 floor → clamped to 1000.
     assert compute_maxpar(10) == 1000
@@ -187,6 +192,7 @@ def test_count_crd_stations_missing_file(tmp_path):
 # ---------------------------------------------------------------------------
 # run() parameterization (gap #3 / task E) — no real Perl
 # ---------------------------------------------------------------------------
+
 
 class _FakeProc:
     def __init__(self):
@@ -293,6 +299,7 @@ def test_run_defaults_preserve_stock_contract(tmp_path, monkeypatch):
 # WindowsBPEBackend
 # ---------------------------------------------------------------------------
 
+
 def test_windows_backend_raises_not_implemented():
     backend = WindowsBPEBackend()
     with pytest.raises(NotImplementedError):
@@ -302,6 +309,7 @@ def test_windows_backend_raises_not_implemented():
 # ---------------------------------------------------------------------------
 # _run_bpe_process: a timeout kills the whole BPE, not just the driver
 # ---------------------------------------------------------------------------
+
 
 def _alive(pid: int) -> bool:
     try:
@@ -335,9 +343,7 @@ def test_timeout_kills_jobs_started_the_way_the_cpu_file_starts_them(tmp_path, m
     pidfile = tmp_path / "job.pid"
     driver = tmp_path / "driver.sh"
     driver.write_text(
-        "#!/bin/sh\n"
-        f"echo 'echo $$ > {pidfile}; exec sleep 300' | sh &\n"
-        "exec sleep 300\n"
+        f"#!/bin/sh\necho 'echo $$ > {pidfile}; exec sleep 300' | sh &\nexec sleep 300\n"
     )
     with pytest.raises(subprocess.TimeoutExpired):
         _run_bpe_process(["sh", str(driver)], env=dict(os.environ), timeout=3)
@@ -424,9 +430,7 @@ def test_a_kill_that_is_refused_does_not_hide_the_timeout(monkeypatch):
     monkeypatch.setattr(backends.os, "killpg", refuse)
     try:
         with pytest.raises(subprocess.TimeoutExpired):
-            _run_bpe_process(
-                ["sh", "-c", "exec sleep 30"], env=dict(os.environ), timeout=1
-            )
+            _run_bpe_process(["sh", "-c", "exec sleep 30"], env=dict(os.environ), timeout=1)
     finally:
         for pgid in started[:1]:
             try:
@@ -461,9 +465,7 @@ def test_bpe_does_not_inherit_the_callers_stdin():
     saved = os.dup(0)
     try:
         os.dup2(r, 0)
-        out = _run_bpe_process(
-            ["readlink", "/proc/self/fd/0"], env=dict(os.environ), timeout=10
-        )
+        out = _run_bpe_process(["readlink", "/proc/self/fd/0"], env=dict(os.environ), timeout=10)
     finally:
         os.dup2(saved, 0)
         for fd in (saved, r, w):
@@ -480,9 +482,7 @@ def test_a_job_still_finishing_when_the_driver_exits_is_not_killed(tmp_path, cap
     marker = tmp_path / "prt_tail_written"
     driver = tmp_path / "driver.sh"
     driver.write_text(
-        "#!/bin/sh\n"
-        f"echo 'sleep 1; echo SCRIPT__ENDED > {marker}' | sh >/dev/null 2>&1 &\n"
-        "exit 0\n"
+        f"#!/bin/sh\necho 'sleep 1; echo SCRIPT__ENDED > {marker}' | sh >/dev/null 2>&1 &\nexit 0\n"
     )
     with caplog.at_level("WARNING", logger="bernese_workflow.backends"):
         out = _run_bpe_process(["sh", str(driver)], env=dict(os.environ), timeout=10)

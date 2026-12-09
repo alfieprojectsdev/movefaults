@@ -531,9 +531,15 @@ def test_without_a_datapool_scan_a_station_with_only_a_misnamed_block_blocks():
     )
     findings = sf.check_station_files(sta=("X.STA", sta), blq=("X.BLQ", text))
     assert sorted((f.kind, f.station, f.blocking) for f in findings) == [
+        ("blq_name_line", "-", False),
         ("blq_name_line", "DAE2", True),
-        ("blq_name_line", "XXXX", False),
     ]
+    assert next(f for f in findings if f.station == "-").detail.endswith(": XXXX")
+
+
+def test_a_block_cut_short_by_the_marker_is_described_as_such():
+    text = _blq_with(_blq_block("DAE2")[:2], ["$$ END TABLE"])
+    assert "is missing: the block ends before its third line" in sf.blq_status(text, "DAE2")
 
 
 def test_an_overlap_blocks_only_a_station_with_data_over_the_days_to_run() -> None:

@@ -4,6 +4,7 @@ BPE backend implementations for Bernese GNSS Software 5.4.
 BPEBackend is a typing.Protocol — any class satisfying the three-method
 interface is accepted without inheritance.
 """
+
 from __future__ import annotations
 
 import datetime
@@ -30,10 +31,10 @@ _SUBDIRS = ("ATM", "BPE", "GEN", "GRD", "OBS", "ORB", "ORX", "OUT", "RAW", "SOL"
 @dataclass
 class BPEResult:
     success: bool
-    stations_survived: int | None          # count after PID 221/222 RXOBV3
-    ambiguity_fixing_rate: float | None    # from PID 443 AMBXTR, 0.0-1.0
-    helmchk_failed: bool                   # PID 513 reference station motion
-    comparf_failed: bool                   # PID 514 daily repeatability
+    stations_survived: int | None  # count after PID 221/222 RXOBV3
+    ambiguity_fixing_rate: float | None  # from PID 443 AMBXTR, 0.0-1.0
+    helmchk_failed: bool  # PID 513 reference station motion
+    comparf_failed: bool  # PID 514 daily repeatability
     output_files: dict[str, Path] = field(default_factory=dict)
     raw_log: str = ""
 
@@ -44,7 +45,9 @@ def _session_date(year: int, session: str) -> datetime.date:
 
 
 class BPEBackend(Protocol):
-    def prepare_campaign(self, campaign_name: str, year: int, session: str, **kwargs: object) -> None: ...
+    def prepare_campaign(
+        self, campaign_name: str, year: int, session: str, **kwargs: object
+    ) -> None: ...
     def run(self, campaign_name: str, year: int, session: str) -> BPEResult: ...
     def collect_outputs(self, campaign_name: str, year: int, session: str) -> dict[str, Path]: ...
 
@@ -332,9 +335,7 @@ class LinuxBPEBackend:
         # Headless driver (parameterized stock rnx2snx_pcs.pl). Default keeps the
         # stock name; pagenet_pcs.pl-style drivers additionally read the PCF from
         # argv[2], which stock drivers harmlessly ignore.
-        self.driver_script = (
-            Path(driver_script).expanduser() if driver_script is not None else None
-        )
+        self.driver_script = Path(driver_script).expanduser() if driver_script is not None else None
         # ADDNEQ2 MAXPAR override (gap #10). None ⇒ size from the campaign CRD
         # station count at run() via compute_maxpar(); an explicit int wins over that.
         self.max_par = max_par
@@ -411,6 +412,7 @@ class LinuxBPEBackend:
         # first three chars of the Bernese session id (e.g. "0870" → 087).
         if prefetch_products:
             from .campaign_builder import prefetch_igs_products, verify_igs_products
+
             doy = int(session[:3])
             orb_dir = campaign_path / "ORB"
             prefetch_igs_products(orb_dir, year, doy, ac=product_ac)
@@ -454,6 +456,7 @@ class LinuxBPEBackend:
         # 7. BLQ
         if config.download_blq:
             from .campaign_builder import download_blq
+
             download_blq(
                 config.stations,
                 sta_dir / f"{campaign_name}.BLQ",
@@ -564,7 +567,9 @@ class LinuxBPEBackend:
                 sta_path,
             )
 
-    def _bpe_env(self, campaign_name: str, year: int, session: str) -> tuple[dict[str, str], int | None]:
+    def _bpe_env(
+        self, campaign_name: str, year: int, session: str
+    ) -> tuple[dict[str, str], int | None]:
         """The environment a BPE driver runs with, and the MAXPAR it carries (or None)."""
         campaign_path = self.campaign_dir / campaign_name
 
@@ -604,7 +609,12 @@ class LinuxBPEBackend:
 
         logger.info(
             "Starting BPE: perl %s %s %s pcf=%s cpu=%s maxpar=%s",
-            script, year, session, self.pcf_file, self.cpu_file, maxpar,
+            script,
+            year,
+            session,
+            self.pcf_file,
+            self.cpu_file,
+            maxpar,
         )
         try:
             # PCF passed as argv[2] for pagenet_pcs.pl-style drivers; stock
@@ -685,7 +695,13 @@ class LinuxBPEBackend:
         ]
         logger.info(
             "Starting BPE: %s sessions from %s %s, maxsess=%s, repr=%s, pcf=%s, maxpar=%s",
-            n_sessions, year, first_session, maxsess, repr_prefix, self.pcf_file, maxpar,
+            n_sessions,
+            year,
+            first_session,
+            maxsess,
+            repr_prefix,
+            self.pcf_file,
+            maxpar,
         )
         try:
             proc = _run_bpe_process(cmd, env=env, timeout=timeout)
@@ -710,7 +726,9 @@ class LinuxBPEBackend:
             statuses=statuses,
         )
 
-    def run_continuous(self, campaign_name: str, year: int, session: str) -> tuple[BPEResult, BPEResult]:
+    def run_continuous(
+        self, campaign_name: str, year: int, session: str
+    ) -> tuple[BPEResult, BPEResult]:
         """Two-pass BPE for continuous GPS campaigns.
 
         Pass 1: standard BPE run (float + fixed solution).
@@ -734,8 +752,7 @@ class LinuxBPEBackend:
         snx_path = result1.output_files.get("sinex")
         if snx_path is None:
             raise RuntimeError(
-                f"Continuous GPS pass 1 produced no SINEX for {campaign_name}; "
-                "cannot seed pass 2."
+                f"Continuous GPS pass 1 produced no SINEX for {campaign_name}; cannot seed pass 2."
             )
 
         # Bernese writes the final coordinates to OUT/*.CRD as well (FIN_*.CRD).
@@ -744,6 +761,7 @@ class LinuxBPEBackend:
         crd_candidates = sorted(out_dir.glob("FIN_*.CRD"))
         if crd_candidates:
             import shutil
+
             dest_crd = sta_dir / f"{campaign_name}.CRD"
             shutil.copy2(crd_candidates[-1], dest_crd)
             logger.info("Pass-2 seed CRD: %s → %s", crd_candidates[-1], dest_crd)
@@ -775,7 +793,9 @@ class LinuxBPEBackend:
 class WindowsBPEBackend:
     """Windows BPE backend stub — satisfies BPEBackend Protocol, not yet implemented."""
 
-    def prepare_campaign(self, campaign_name: str, year: int, session: str, **kwargs: object) -> None:
+    def prepare_campaign(
+        self, campaign_name: str, year: int, session: str, **kwargs: object
+    ) -> None:
         raise NotImplementedError("WindowsBPEBackend is not yet implemented")
 
     def run(self, campaign_name: str, year: int, session: str) -> BPEResult:

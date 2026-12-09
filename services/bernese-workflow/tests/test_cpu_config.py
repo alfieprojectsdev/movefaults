@@ -1,4 +1,5 @@
 """Tests for cpu_config (RH-006 / task L) + clustering var plumbing."""
+
 from __future__ import annotations
 
 import pytest
@@ -7,7 +8,7 @@ from bernese_workflow.pcf_context import PCFContext
 
 # Verbatim USER.CPU localhost row (+ MSG line that must NOT be touched).
 _USER_CPU = (
-    '\nLIST_OF_CPUS 5\n'
+    "\nLIST_OF_CPUS 5\n"
     '  "localhost" "echo \'<COMMAND> <ARGV> >> <LOG> 2>&1\' | sh &" "FAST" "2" "0" "0"\n'
     '  "local_sh" "<COMMAND> <ARGV> >> <LOG> 2>&1 &" "EXAMPLE" "0" "0" "0"\n'
     'MSG_LIST_OF_CPUS 1  "List of CPUs"\n'
@@ -17,6 +18,7 @@ _USER_CPU = (
 # ---------------------------------------------------------------------------
 # compute_maxjobs
 # ---------------------------------------------------------------------------
+
 
 def test_maxjobs_tracks_physical_cores():
     assert compute_maxjobs(8) == 8
@@ -50,6 +52,7 @@ def test_maxjobs_rejects_bad_input():
 # set_user_cpu_maxjobs
 # ---------------------------------------------------------------------------
 
+
 def test_set_maxjobs_rewrites_localhost_only():
     out, changed = set_user_cpu_maxjobs(_USER_CPU, 2)  # 2540M = 2 physical cores
     assert changed is True
@@ -67,7 +70,7 @@ def test_set_maxjobs_changes_the_value():
 
 
 def test_set_maxjobs_no_localhost_row():
-    _, changed = set_user_cpu_maxjobs('LIST_OF_CPUS 0\n', 4)
+    _, changed = set_user_cpu_maxjobs("LIST_OF_CPUS 0\n", 4)
     assert changed is False
 
 
@@ -79,6 +82,7 @@ def test_set_maxjobs_rejects_zero():
 # ---------------------------------------------------------------------------
 # PCFContext clustering fields (RH-006 plumbing)
 # ---------------------------------------------------------------------------
+
 
 def test_pcfcontext_clustering_defaults():
     ctx = PCFContext(v_crdinf="PGN", v_rnxdir="PGN")
@@ -101,4 +105,4 @@ def test_template_exposes_clustering_vars():
         Path(__file__).resolve().parents[1] / "templates" / "basic_processing.pcf.j2"
     ).read_text()
     assert "V_CLUFIN" in tpl and "{{ v_clufin" in tpl  # newly added, templated
-    assert "{{ v_clu " in tpl                           # V_CLU no longer hardcoded 10
+    assert "{{ v_clu " in tpl  # V_CLU no longer hardcoded 10

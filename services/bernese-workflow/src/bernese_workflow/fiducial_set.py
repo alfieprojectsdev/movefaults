@@ -40,6 +40,7 @@ datum, defensible) or accidental (literals nobody templated) is a PHIVOLCS
 question, not an engineering one. This module does not decide it — it makes
 the answer visible in every solution's record.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -238,8 +239,7 @@ def load_fiducial_set(
 
     if mode is None:
         raise FiducialSetError(
-            f"{panel_path} has no FREESTA key; this does not look like an "
-            "ADDNEQ2 panel"
+            f"{panel_path} has no FREESTA key; this does not look like an ADDNEQ2 panel"
         )
     if mode != "FROM_FILE":
         return None

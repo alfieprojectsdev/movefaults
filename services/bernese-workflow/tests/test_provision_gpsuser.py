@@ -9,6 +9,7 @@ file-class distinctions live:
   * PAN/USER.CPU is generated from the host, never copied from the repo
   * dry run writes nothing
 """
+
 from __future__ import annotations
 
 import importlib.util
@@ -17,9 +18,7 @@ from pathlib import Path
 
 import pytest
 
-_SCRIPT = (
-    Path(__file__).resolve().parents[3] / "scripts" / "provision_gpsuser.py"
-)
+_SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "provision_gpsuser.py"
 
 
 @pytest.fixture(scope="module")
@@ -37,8 +36,11 @@ def prov():
 def _pcf(*, dangling: bool) -> str:
     """A tiny PCF. With `dangling`, 599 waits on a PID that is never defined —
     the failure mode of a PCF hand-truncated from a longer one."""
-    tail = "599  DUMMY     NO_OPT    CPU=ANY; WAIT=502 522\n" if dangling else \
-           "599  DUMMY     NO_OPT    CPU=ANY; WAIT=502\n"
+    tail = (
+        "599  DUMMY     NO_OPT    CPU=ANY; WAIT=502 522\n"
+        if dangling
+        else "599  DUMMY     NO_OPT    CPU=ANY; WAIT=502\n"
+    )
     return (
         "# PID  SCRIPT    OPT_DIR   PARAMETERS\n"
         "499  DUMMY     NO_OPT    CPU=ANY\n"
@@ -149,8 +151,7 @@ def test_user_cpu_maxjobs_is_set_from_the_host(prov, tmp_path):
     user = tmp_path / "U"
     (user / "PAN").mkdir(parents=True)
     (user / "PAN" / "USER.CPU").write_text(
-        '\nLIST_OF_CPUS 1\n'
-        '  "localhost" "<COMMAND> <ARGV>" "FAST" "2" "0" "0"\n',
+        '\nLIST_OF_CPUS 1\n  "localhost" "<COMMAND> <ARGV>" "FAST" "2" "0" "0"\n',
         encoding="ascii",
     )
 
@@ -183,8 +184,9 @@ def test_user_cpu_is_not_taken_from_the_gold_tree(prov, tmp_path):
     prov.provision_scripts(gold, user, apply=True)
     prov.provision_pcfs(gold, user, apply=True)
 
-    assert '"11"' in (user / "PAN" / "USER.CPU").read_text(), \
+    assert '"11"' in (user / "PAN" / "USER.CPU").read_text(), (
         "host USER.CPU must not be overwritten from the repo"
+    )
 
 
 def test_missing_user_cpu_warns_rather_than_crashing(prov, tmp_path):
@@ -224,8 +226,7 @@ def test_physical_cores_never_returns_logical_count(prov):
 
 USER_CPU = '\nLIST_OF_CPUS 1\n  "localhost" "<COMMAND> <ARGV>" "FAST" "2" "0" "0"\n'
 _HAZARDOUS_PANEL = (
-    Path(__file__).resolve().parents[3]
-    / "config/bernese/gpsuser/OPT/R2S_FIN/ADDNEQ2.INP"
+    Path(__file__).resolve().parents[3] / "config/bernese/gpsuser/OPT/R2S_FIN/ADDNEQ2.INP"
 )
 
 
@@ -245,9 +246,19 @@ def _main_tree(tmp_path: Path, *, panel: bool) -> tuple[Path, Path]:
 
 def _run_main(prov, monkeypatch, gold: Path, user: Path) -> int:
     monkeypatch.setattr(
-        sys, "argv",
-        ["provision_gpsuser.py", "--apply", "--gold", str(gold), "--user", str(user),
-         "--maxjobs", "11", "--no-color"],
+        sys,
+        "argv",
+        [
+            "provision_gpsuser.py",
+            "--apply",
+            "--gold",
+            str(gold),
+            "--user",
+            str(user),
+            "--maxjobs",
+            "11",
+            "--no-color",
+        ],
     )
     return prov.main()
 

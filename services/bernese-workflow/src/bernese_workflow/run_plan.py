@@ -59,6 +59,8 @@ _FIX_LINE_RE = re.compile(r"^([A-Z0-9]{4}) ")
 _PCF_PROCESS_RE = re.compile(r"^\d{3}\s+\S+\s+(\S+)")
 _PCF_TABLE_END_RE = re.compile(r"^(PID\s+USER\b|VARIABLE\b)")
 _MAXPAR_RE = re.compile(r'^MAXPAR\s+\d+\s+"(\d+)"', re.MULTILINE)
+_PCF_STEP_RE = re.compile(r"^\d{3}\s+(\S+)\s+(\S+)")
+_ABBUPD_RE = re.compile(r'^ABBUPD\s+\d+\s+"(\w+)"', re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -326,6 +328,65 @@ def addneq2_maxpar(opt_root: Path, option_dirs: Iterable[str]) -> dict[str, int 
     return out
 
 
+def rxobv3_abbupd(opt_root: Path, pcf_text: str) -> tuple[str, str]:
+    """What RXOBV3 does with a station missing from the ABB, for this PCF.
+
+    Returns (state, where): "ERROR" when any RXOBV3 step's RXOBV3.INP sets
+    ABBUPD to ERROR, so the run stops (PHSUP 2026 DOY 230); "UPDATE" when every
+    step's sets UPDATE, so RXOBV3 adds the line itself; "none" when the PCF has
+    no RXOBV3 step; "unknown" when a step's file or ABBUPD line cannot be read.
+    ``where`` names the option directories.
+    """
+    dirs: list[str] = []
+    for line in pcf_text.splitlines():
+        s = line.strip()
+        if _PCF_TABLE_END_RE.match(s):
+            break
+        m = _PCF_STEP_RE.match(s)
+        # The BPE scripts are RXOBV3AP and RXOBV3_P in RNX2SNX; both run the
+        # program with the option directory's RXOBV3.INP.
+        if m and m.group(1).startswith("RXOBV3") and m.group(2) not in dirs:
+            dirs.append(m.group(2))
+    if not dirs:
+        return "none", ""
+    values = []
+    for d in dirs:
+        try:
+            m = _ABBUPD_RE.search((opt_root / d / "RXOBV3.INP").read_text(errors="replace"))
+        except OSError:
+            m = None
+        values.append(m.group(1).upper() if m else None)
+    where = ", ".join(dirs)
+    if "ERROR" in values:
+        return "ERROR", where
+    if values and all(v == "UPDATE" for v in values):
+        return "UPDATE", where
+    return "unknown", where
+
+
+def scope_missing_abb(findings: list[Finding], abbupd: tuple[str, str]) -> list[Finding]:
+    """missing_abb findings made warnings unless RXOBV3 runs with ABBUPD ERROR.
+
+    station_files blocks on a missing ABB line, because that is what R2S_GEN's
+    RXOBV3 does. Only the PCF says which RXOBV3.INP runs, so the plan scopes
+    the finding here: a refusal must rest on the setting, not on a guess.
+    """
+    state, where = abbupd
+    if state == "ERROR":
+        return findings
+    why = {
+        "UPDATE": f"RXOBV3 ({where}) runs with ABBUPD UPDATE and adds the line itself",
+        "none": "the PCF runs no RXOBV3 step",
+        "unknown": f"ABBUPD could not be read from RXOBV3.INP in {where}",
+    }[state]
+    return [
+        Finding(f.file, f.kind, f.station, f"{f.detail} (warning only: {why})", False)
+        if f.kind == "missing_abb" and f.blocking
+        else f
+        for f in findings
+    ]
+
+
 def check_pcf(pcf_text: str) -> list[str]:
     """Dangling WAIT and jump references, as problems that block the run."""
     problems = [
@@ -546,6 +607,7 @@ def plan_from_env(
         findings, check_problems, check_sources = check_station_files_for_pcf(
             pcf_text, env, year, d / "REF54", sta, coverage, plan.todo
         )
+        findings = scope_missing_abb(findings, rxobv3_abbupd(u / "OPT", pcf_text))
         plan.problems += check_problems
         sources += check_sources
         plan.problems += [str(f) for f in findings if f.blocking]

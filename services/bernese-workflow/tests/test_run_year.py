@@ -878,6 +878,41 @@ def test_a_redo_plans_its_solved_day_as_unsolved_so_the_checks_see_it(cli_env) -
     assert plan_from_env(**kw, done_mode="none").plan.todo == [152]
 
 
+def _rxobv3(cli_env: Path, abbupd: str | None) -> None:
+    """Give the test PCF an RXOBV3 step from R2S_GEN, with this ABBUPD."""
+    pcf = cli_env / "U" / "PCF" / "PHREF_DLY.PCF"
+    steps = "221  RXOBV3AP  R2S_GEN   CPU=ANY\n222  RXOBV3_P  R2S_GEN   CPU=ANY\n"
+    pcf.write_text(pcf.read_text().replace("VARIABLE", steps + "VARIABLE", 1))
+    if abbupd is not None:
+        inp = cli_env / "U" / "OPT" / "R2S_GEN" / "RXOBV3.INP"
+        inp.write_text(f'ABBUPD 1  "{abbupd}"\n')
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="fcntl locks are POSIX")
+@pytest.mark.parametrize(
+    ("abbupd", "refused", "line"),
+    [
+        ("ERROR", True, "PROBLEM: PHR.ABB: CCCC: RINEX on DOY 152-153 but no line for 'CCCC CCCC'"),
+        ("UPDATE", False, "(warning only: RXOBV3 (R2S_GEN) runs with ABBUPD UPDATE"),
+        (None, False, "(warning only: ABBUPD could not be read from RXOBV3.INP in R2S_GEN)"),
+    ],
+)
+def test_a_missing_abb_line_blocks_only_where_rxobv3_stops_on_it(
+    cli_env, monkeypatch, capsys, abbupd, refused, line
+) -> None:
+    """PHSUP 2026 DOY 230: RXOBV3 with ABBUPD ERROR stopped on DAE2's missing
+    line. With UPDATE it adds the line, so the plan only warns."""
+    import bernese_workflow.run_year as ry
+
+    _rxobv3(cli_env, abbupd)
+    _ref(cli_env, "PHR.ABB").write_text(abb_text(["AAAA AAAA", "BBBB BBBB"]))
+    seen = _capture_run_year(monkeypatch)
+    assert ry.main(ARGS) == (2 if refused else 0)
+    out = capsys.readouterr().out
+    assert line in out
+    assert ("plan" not in seen) == refused
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="fcntl locks are POSIX")
 def test_an_unreadable_abb_warns_and_the_run_goes_ahead(cli_env, monkeypatch, capsys) -> None:
     """An ABB that cannot be read only warns: run_plan infers its path from
