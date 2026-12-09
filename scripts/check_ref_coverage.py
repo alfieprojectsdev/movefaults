@@ -3,15 +3,17 @@
 
 WHY THIS EXISTS
 Bernese reports a missing reference entry as NOT FOUND, never as malformed,
-and three different defects produce that same message with the station
+and four different defects produce that same message with the station
 plainly visible in the file (docs/SETTLED.md §2):
 
   * a BLQ block indented one column left           (*** SR GTOCNL)
   * a BLQ block placed after `$$ END TABLE`        (*** SR GTOCNL)
+  * a BLQ block whose name line names another station, e.g. a block
+    copied from DAEJ and headed DAE2                (*** SR GTOCNL)
   * an ATL header that is not the .CRD station name (*** SR GTATML)
 
 Each was found by a failed BPE run, minutes or hours in. A `grep "\\bCODE\\b"`
-presence check passes all three -- it once passed on a comment line. This
+presence check passes all four -- it once passed on a comment line. This
 reads the files the way Bernese does, so the failure surfaces before the run.
 
 WHAT IT CHECKS, per station code
@@ -19,7 +21,9 @@ WHAT IT CHECKS, per station code
        every other file is checked against
   STA  a line starts with that full name
   ABB  a line starts with that full name
-  BLQ  a block header `  CODE` exists ABOVE `$$ END TABLE`, in column 3
+  BLQ  a block header `  CODE` exists ABOVE `$$ END TABLE`, in column 3,
+       and the name line three lines below it names CODE (`$$ CODE,`) or
+       completes the full name, as GTOCNL requires
   ATL  a header line equals the full name exactly
 
 What it does NOT check: whether the values are right. MILA's a priori in

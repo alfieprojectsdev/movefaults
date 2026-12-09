@@ -524,7 +524,11 @@ def test_without_a_datapool_scan_a_station_with_only_a_misnamed_block_blocks():
     """The ATL and ABB rule: with no scan, every STA station Bernese cannot read
     blocks. A misnamed block for a code outside the STA stays a warning."""
     sta = sta_text([("DAE2 23902M003", T0, OPEN)])
-    text = _blq_with(_blq_block("DAE2", named="DAEJ"), _blq_block("XXXX", named="YYYY"))
+    text = _blq_with(
+        _blq_block("DAE2", named="DAEJ"),
+        _blq_block("DAE2", named="DAEJ"),  # a second copy: still one finding
+        _blq_block("XXXX", named="YYYY"),
+    )
     findings = sf.check_station_files(sta=("X.STA", sta), blq=("X.BLQ", text))
     assert sorted((f.kind, f.station, f.blocking) for f in findings) == [
         ("blq_name_line", "DAE2", True),

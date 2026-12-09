@@ -151,7 +151,7 @@ entries:
       2-character abbreviation that no other line in the file uses. Keep the
       file's line endings. R2S_COP copies it into the campaign at the start of
       every run.
-    confirm: bernese-run-year --plan shows no missing_abb problem, then the day completes
+    confirm: bernese-run-year --plan prints no PROBLEM line naming the station's .ABB, then the day completes
     source: >
       PHSUP 2026 DOY 230, 2026-12-09 (DAE2 23902M003, added as the successor
       to DAEJ); bernese-check-stations had reported it as a warning

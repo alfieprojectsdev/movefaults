@@ -831,9 +831,20 @@ def check_station_files(
         out = [f for f in out if not (f.kind == "blq_name_line" and f.station in unread)]
         out += rinex
     elif blq is not None:
-        # No datapool scan: as for ATL and ABB, every STA station Bernese cannot
-        # read blocks. A misnamed block is unreadable unless another block is.
+        # No datapool scan: as for ATL and ABB, a misnamed block blocks for an
+        # STA station with no other readable block, once per station. A
+        # station absent from the BLQ is not reported here: that check needs
+        # the RINEX (check_rinex_stations), as it did before.
         out = [_block_unread(f, blq[1], names) if f.kind == "blq_name_line" else f for f in out]
+        blocked: set[str] = set()
+        kept = []
+        for f in out:
+            if f.kind == "blq_name_line" and f.blocking:
+                if f.station in blocked:
+                    continue
+                blocked.add(f.station)
+            kept.append(f)
+        out = kept
     return out
 
 
