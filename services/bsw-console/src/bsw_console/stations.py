@@ -17,6 +17,9 @@ from .settings import Campaign, Settings
 from .status import _pcf_text
 
 FILES = ["STA", "CRD", "ABB", "ATL", "PLD", "VEL", "CLU", "BLQ"]
+# One sentence for a BLQ header Bernese cannot read (out of column, lower case),
+# on the coverage page and in the station tools alike.
+HEADER_UNREAD = "its header is not two blanks and the code in capitals, where Bernese reads it"
 _VAR = {"STA": "V_STAINF", "BLQ": "V_BLQINF", "ATL": "V_ATLINF"}  # the rest: V_CRDINF
 _CODE = re.compile(r"^[A-Z0-9]{4}$")
 
@@ -102,7 +105,7 @@ def coverage(s: Settings, c: Campaign, year: int) -> dict:
     # is described as such, not as missing.
     headed = set(found["BLQ"])
     for line in blq_text.splitlines():
-        if line.startswith("$$") and "END TABLE" in line:
+        if line.startswith("$$ END TABLE"):  # blq_status's marker test
             break
         tok = line.split()
         if line.startswith("  ") and tok and not tok[0].startswith("$$"):
@@ -129,13 +132,12 @@ def coverage(s: Settings, c: Campaign, year: int) -> dict:
             notes.append("Not in the BLQ: ocean loading would fail (GTOCNL).")
         elif code in found["STA"] and why == "absent":
             notes.append(
-                "BLQ block not read by Bernese: its header is not in the column Bernese reads. "
-                "Ocean loading would fail (GTOCNL)."
+                f"BLQ block not read by Bernese: {HEADER_UNREAD}. Ocean loading would fail (GTOCNL)."
             )
         elif code in found["BLQ"] and code not in found["STA"] and why != "ok":
             notes.append(
                 "BLQ block not read by Bernese: "
-                + ("its header is not in the column Bernese reads" if why == "absent" else why)
+                + (HEADER_UNREAD if why == "absent" else why)
                 + "."
             )
         elif code in found["STA"] and why != "ok":

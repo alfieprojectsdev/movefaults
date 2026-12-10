@@ -26,7 +26,7 @@ import pymap3d
 from bernese_workflow.station_files import blq_status
 
 from .settings import Campaign, Settings
-from .stations import campaign_files, stations_in
+from .stations import HEADER_UNREAD, campaign_files, stations_in
 from .status import year_dir
 
 # --------------------------------------------------------------------------- CRD
@@ -155,6 +155,15 @@ def _block_problems(b: dict) -> tuple[list[str], str]:
     # GTOCNL compares columns 4-7 of that line with the code (OLNUMB(2:5)),
     # exactly: a Fortran string comparison, so letter case counts.
     header = lines[0].split()[0]
+    # merge_blq.py keys a block by the whole header token and looks for its key
+    # line under that token, so a reply must be headed as Bernese reads it.
+    if "_" in header:
+        problems.append(
+            f"the header '{header}' is OLMPP's form: merge_blq.py cannot place its key line; "
+            f"head it '  {header[:4]}'"
+        )
+    if not (lines[0].startswith("  ") and lines[0][2:3] != " "):
+        problems.append("the header is not in column 3, where Bernese reads the code")
     # Against the header as written; a lower-case header with a capital key
     # line is one problem (the header), reported below.
     key = next(
@@ -208,16 +217,15 @@ def onsala_request(s: Settings, c: Campaign, year: int) -> dict:
     # A block Bernese skips for its name line (a copy re-headed for another
     # station) needs fresh values as much as a missing block does, so it is
     # requested; the reply check then asks for the bad block to be removed by
-    # hand first. Other unread blocks are listed apart, as hand fixes.
+    # hand first. not_read lists every block Bernese does not read, requested
+    # or not, so the page can say why.
     status = {code: blq_status(text["BLQ"], code, in_sta[code]) for code in in_sta}
     in_blq = {code for code, why in status.items() if not _refetch(why)}
     seen = set(stations_in("BLQ", text["BLQ"])) | {
         b["code"].split("_")[0] for b in blq_blocks(text["BLQ"]) if not b["after_end"]
     }
     not_read = sorted(
-        f"{code}: {why}"
-        if why != "absent"
-        else f"{code}: its header is not two blanks and the code in capitals"
+        f"{code}: {why}" if why != "absent" else f"{code}: {HEADER_UNREAD}"
         for code, why in status.items()
         if why != "ok" and (why != "absent" or code in seen)
     )
@@ -309,7 +317,7 @@ def check_blq_reply(s: Settings, c: Campaign, year: int, reply: str) -> dict:
             )
         elif code in existing and unread != "ok":
             if unread == "absent":  # a header merge_blq.py sees and Bernese does not
-                unread = "its header is not two blanks and the code in capitals"
+                unread = HEADER_UNREAD
             # merge_blq.py keys blocks by header over the whole file and needs
             # two leading blanks, so --replace may rewrite another block than
             # the one Bernese skips. The safe order: remove it, then merge.

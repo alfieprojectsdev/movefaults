@@ -212,6 +212,20 @@ def test_a_re_headed_copy_is_requested_again_and_removed_by_hand_first(bsw, ref)
     assert not reply["ready"]
 
 
+def test_a_reply_header_must_be_written_as_bernese_reads_it(bsw, ref):
+    def why(reply):
+        return t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, HEADER + reply)["stations"][0][
+            "problems"
+        ]
+
+    assert any(
+        "OLMPP's form" in w for w in why(block("BTNG").replace("  BTNG\n", "  BTNG_BTNG\n", 1))
+    )
+    assert any(
+        "not in column 3" in w for w in why(block("BTNG").replace("  BTNG\n", "   BTNG\n", 1))
+    )
+
+
 def test_stray_lines_in_a_block_are_named_apart_from_the_row_count(bsw, ref):
     reply = HEADER + block("BTNG") + "sent from the service\n"
     why = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, reply)["stations"][0]["problems"]
