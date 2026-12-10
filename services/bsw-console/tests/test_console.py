@@ -344,6 +344,16 @@ def test_station_coverage_counts_a_blq_block_only_where_bernese_reads_it(bsw):
     assert any("names 'DAEJ'" in n for n in rows["ALBU"]["notes"])
 
 
+def test_station_coverage_counts_an_olmpp_underscore_header(bsw):
+    """`  LORE_LORE` (PHNAT.BLQ): Bernese reads it, so the cell is not 0."""
+    blq = bsw.datapool / "REF54" / "LUZON.BLQ"
+    blq.write_text(
+        blq.read_text().replace("  ALBU               ALBU\n", "  ALBU_ALBU\n")
+    )
+    rows = {r["station"]: r for r in stations.coverage(bsw, bsw.campaigns[0], YEAR)["rows"]}
+    assert rows["ALBU"]["cells"]["BLQ"] == 1
+
+
 # ----------------------------------------------------------------------------- settings
 
 

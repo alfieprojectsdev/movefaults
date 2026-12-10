@@ -4672,6 +4672,9 @@
   "two_names": [
    "BILI: BILI 12363M001, BILI BILI"
   ],
+  "not_read": [
+   "BILI: after END TABLE"
+  ],
   "settings": {
    "ocean tide model": null,
    "centre of mass correction (CMC)": null,

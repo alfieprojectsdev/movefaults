@@ -178,6 +178,18 @@ def test_the_key_line_and_header_are_matched_in_capitals(bsw, ref):
     assert any("is not in capitals" in w for w in why)
 
 
+def test_a_re_headed_copy_is_requested_again_and_its_reply_replaces_it(bsw, ref):
+    """ALBU's block re-headed from DAEJ (name line `$$ DAEJ,`): Bernese skips it,
+    so the request asks Onsala for ALBU, and the reply says to --replace."""
+    blq = ref / "LUZON.BLQ"
+    blq.write_text(blq.read_text().replace("$$ ALBU,", "$$ DAEJ,"))
+    r = t.onsala_request(bsw, bsw.campaigns[0], YEAR)
+    assert any(line.startswith("ALBU ") for line in r["lines"])
+    assert any(n.startswith("ALBU: the name line") for n in r["not_read"])
+    row = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, HEADER + block("ALBU"))["stations"][0]
+    assert "Bernese does not read it" in row["status"] and "--replace" in row["status"]
+
+
 def test_stray_lines_in_a_block_are_named_apart_from_the_row_count(bsw, ref):
     reply = HEADER + block("BTNG") + "sent from the service\n"
     why = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, reply)["stations"][0]["problems"]

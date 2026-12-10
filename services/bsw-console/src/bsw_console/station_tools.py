@@ -23,6 +23,7 @@ import math
 import re
 
 import pymap3d
+from bernese_workflow.station_files import blq_status
 
 from .settings import Campaign, Settings
 from .stations import campaign_files, stations_in
@@ -153,11 +154,11 @@ def _block_problems(b: dict) -> tuple[list[str], str]:
         )
     # GTOCNL compares columns 4-7 of that line with the code (OLNUMB(2:5)),
     # exactly: a Fortran string comparison, so letter case counts.
+    header = lines[0].split()[0]
     key = next(
-        (i for i, ln in enumerate(lines[1:], 1) if ln.startswith("$$") and ln[3:7] == b["code"]),
+        (i for i, ln in enumerate(lines[1:], 1) if ln.startswith("$$") and ln[3:7] == header[:4]),
         None,
     )
-    header = lines[0].split()[0]
     if header != b["code"]:
         problems.append(
             f"the header '{header}' is not in capitals: Bernese matches the code exactly, "
@@ -181,6 +182,15 @@ def _block_problems(b: dict) -> tuple[list[str], str]:
 # --------------------------------------------------------------------------- the three helpers
 
 
+def _refetch(why: str) -> bool:
+    """Whether a BLQ status calls for a new Onsala block: none there (a block
+    after END TABLE counts as none, as stations_in has always read it), or one
+    Bernese skips for its name line (copied from another station)."""
+    return why in ("absent", "after END TABLE") or why.startswith(
+        ("the name line", "the block headed")
+    )
+
+
 def onsala_request(s: Settings, c: Campaign, year: int) -> dict:
     """The lines to paste into the Onsala form for the STA's stations missing from the BLQ."""
     files = campaign_files(s, c, year)
@@ -189,7 +199,12 @@ def onsala_request(s: Settings, c: Campaign, year: int) -> dict:
         for ext in ("STA", "CRD", "BLQ")
     }
     in_sta = stations_in("STA", text["STA"])
-    in_blq = stations_in("BLQ", text["BLQ"])
+    # A block Bernese skips for its name line (a copy re-headed for another
+    # station) needs a fresh one as much as a missing block does; merge it
+    # with --replace. Other unread blocks are fixed by hand: listed apart.
+    status = {code: blq_status(text["BLQ"], code, in_sta[code]) for code in in_sta}
+    in_blq = {code for code, why in status.items() if why == "ok" or not _refetch(why)}
+    not_read = sorted(f"{code}: {why}" for code, why in status.items() if why != "ok")
     crd = read_crd(text["CRD"])
     by_code: dict[str, list[tuple[str, list[float]]]] = {}
     for name, row in crd["stations"].items():
@@ -214,6 +229,7 @@ def onsala_request(s: Settings, c: Campaign, year: int) -> dict:
         "lines": lines,
         "no_coordinates": no_coordinates,
         "two_names": ambiguous,
+        "not_read": not_read,
         # What to choose on the form, so new blocks match the ones already there.
         "settings": blq_settings(text["BLQ"]),
         "form": "https://holt.oso.chalmers.se/loading/",
@@ -257,6 +273,13 @@ def check_blq_reply(s: Settings, c: Campaign, year: int, reply: str) -> dict:
             why.append(
                 "merge_blq.py treats it as present and leaves it after the marker: move or "
                 "delete that block by hand first"
+            )
+        elif b["code"] in in_blq and (
+            unread := blq_status(target, b["code"], in_sta.get(b["code"], set()))
+        ) not in ("ok", "absent"):
+            status = (
+                f"in {blq_path.name} but Bernese does not read it ({unread}): "
+                "merge with --replace to put this block in its place"
             )
         elif b["code"] in in_blq:
             status = "already in the BLQ: merge_blq.py skips it unless given --replace"

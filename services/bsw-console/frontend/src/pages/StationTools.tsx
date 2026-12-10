@@ -53,6 +53,7 @@ export function OceanLoading({ campaign, year }: { campaign: string; year: numbe
           )}
           {req.data.no_coordinates.length > 0 && <div className="banner warn" role="status">Not in <span className="mono">{req.data.crd}</span>, so no coordinates to send: {req.data.no_coordinates.join(' ')}.</div>}
           {req.data.two_names.length > 0 && <p className="faint" style={{ fontSize: 13 }}>Listed under two names in the CRD; the first was used: {req.data.two_names.join('; ')}.</p>}
+          {req.data.not_read.length > 0 && <p className="faint" style={{ fontSize: 13 }}>In the BLQ but not read by Bernese: {req.data.not_read.join('; ')}.</p>}
         </>
       )}
       <label className="stack" style={{ fontSize: 13 }}>
