@@ -120,6 +120,8 @@ def coverage(s: Settings, c: Campaign, year: int) -> dict:
         cells["BLQ"] = max(cells["BLQ"], 1) if why == "ok" else 0
         if code in found["STA"] and why == "absent":
             notes.append("Not in the BLQ: ocean loading would fail (GTOCNL).")
+        elif code in found["BLQ"] and code not in found["STA"] and why != "ok":
+            notes.append(f"BLQ block not read by Bernese: {why}.")
         elif code in found["STA"] and why != "ok":
             notes.append(
                 f"BLQ block not read by Bernese: {why}. Ocean loading would fail (GTOCNL)."

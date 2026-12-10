@@ -200,11 +200,14 @@ def onsala_request(s: Settings, c: Campaign, year: int) -> dict:
     }
     in_sta = stations_in("STA", text["STA"])
     # A block Bernese skips for its name line (a copy re-headed for another
-    # station) needs a fresh one as much as a missing block does; merge it
-    # with --replace. Other unread blocks are fixed by hand: listed apart.
+    # station) needs fresh values as much as a missing block does, so it is
+    # requested; the reply check then asks for the bad block to be removed by
+    # hand first. Other unread blocks are listed apart, as hand fixes.
     status = {code: blq_status(text["BLQ"], code, in_sta[code]) for code in in_sta}
     in_blq = {code for code, why in status.items() if why == "ok" or not _refetch(why)}
-    not_read = sorted(f"{code}: {why}" for code, why in status.items() if why != "ok")
+    not_read = sorted(
+        f"{code}: {why}" for code, why in status.items() if why not in ("ok", "absent")
+    )
     crd = read_crd(text["CRD"])
     by_code: dict[str, list[tuple[str, list[float]]]] = {}
     for name, row in crd["stations"].items():
@@ -277,9 +280,13 @@ def check_blq_reply(s: Settings, c: Campaign, year: int, reply: str) -> dict:
         elif b["code"] in in_blq and (
             unread := blq_status(target, b["code"], in_sta.get(b["code"], set()))
         ) not in ("ok", "absent"):
-            status = (
-                f"in {blq_path.name} but Bernese does not read it ({unread}): "
-                "merge with --replace to put this block in its place"
+            # merge_blq.py keys blocks by header over the whole file and needs
+            # two leading blanks, so --replace may rewrite another block than
+            # the one Bernese skips. The safe order: remove it, then merge.
+            status = f"in {blq_path.name}, but Bernese does not read that block ({unread})"
+            why.append(
+                f"remove or fix the existing {b['code']} block in {blq_path.name} by hand, "
+                "then merge this one"
             )
         elif b["code"] in in_blq:
             status = "already in the BLQ: merge_blq.py skips it unless given --replace"
