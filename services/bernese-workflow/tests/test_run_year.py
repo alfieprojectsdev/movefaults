@@ -885,7 +885,7 @@ def _rxobv3(cli_env: Path, abbupd: str | None) -> None:
     pcf.write_text(pcf.read_text().replace("VARIABLE", steps + "VARIABLE", 1))
     if abbupd is not None:
         inp = cli_env / "U" / "OPT" / "R2S_GEN" / "RXOBV3.INP"
-        inp.write_text(f'ABBUPD 1  "{abbupd}"\n')
+        inp.write_text(f'ABBREV 1  "./DUMMY/STA/$(CRDINF).ABB"\nABBUPD 1  "{abbupd}"\n')
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="fcntl locks are POSIX")
@@ -919,10 +919,14 @@ def test_a_missing_abb_line_blocks_only_where_rxobv3_stops_on_it(
         ('ABBREV 1  "./DUMMY/STA/$(CRDINF).ABB"\nABBUPD 1  "ERROR"\n', "ERROR"),
         ('ABBREV 1  "./DUMMY/STA/$(CRDINF).ABB"\nABBUPD 1  "UPDATE+"\n', "UPDATE"),
         ('ABBREV 0\nABBUPD 1  "ERROR"\n', "none"),  # no table: ABBUPD inactive
-        ('ABBREV 1  "./DUMMY/STA/$(ABBINF).ABB"\nABBUPD 1  "ERROR"\n', "other"),
+        ('ABBREV 1  "./DUMMY/STA/LEO.ABB"\nABBUPD 1  "ERROR"\n', "other"),
         # the same file named by a fixed path is still the table the plan checks
         ('ABBREV 1  "${P}/PHSUP/STA/PHSUP.ABB"\nABBUPD 1  "ERROR"\n', "ERROR"),
         ('ABBREV 1  "./DUMMY/STA/$(CRDINF).ABB"\n', "unknown"),
+        ('ABBUPD 1  "ERROR"\n', "ERROR"),  # no ABBREV line read: ERROR still blocks
+        ('ABBREV 1  "PHSUP.ABB"\nABBUPD 1  "ERROR"\n', "ERROR"),  # bare file name
+        ('ABBREV 1  "./DUMMY/STA/$(ABBINF).ABB"\nABBUPD 1  "ERROR"\n', "ERROR"),  # V_ABBINF=PHSUP
+        ('ABBREV 1  "${P}\\PHSUP\\STA\\PHSUP.ABB"\nABBUPD 1  "ERROR"\n', "ERROR"),
     ],
 )
 def test_rxobv3_abbupd_reads_the_panel_as_rxobv3_does(tmp_path, inp, state) -> None:
@@ -930,7 +934,10 @@ def test_rxobv3_abbupd_reads_the_panel_as_rxobv3_does(tmp_path, inp, state) -> N
 
     (tmp_path / "R2S_GEN").mkdir()
     (tmp_path / "R2S_GEN" / "RXOBV3.INP").write_text(inp)
-    pcf = "PID  SCRIPT    OPT_DIR\n221  RXOBV3AP  R2S_GEN   CPU=ANY\nVARIABLE\nV_CRDINF = PHSUP;\n"
+    pcf = (
+        "PID  SCRIPT    OPT_DIR\n221  RXOBV3AP  R2S_GEN   CPU=ANY\nVARIABLE\n"
+        "V_CRDINF = PHSUP;\nV_ABBINF = PHSUP;\n"
+    )
     assert rxobv3_abbupd(tmp_path, pcf) == (state, "R2S_GEN")
     assert rxobv3_abbupd(tmp_path, "PID  SCRIPT\nVARIABLE\n") == ("none", "")
 

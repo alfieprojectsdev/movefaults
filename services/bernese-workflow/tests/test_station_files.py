@@ -660,6 +660,83 @@ def test_a_full_name_mismatch_blocks_with_the_header_as_its_reason(newline):
     assert f.detail == "RINEX on DOY 010-011 but header 'PTAG' != 'PTAG 22006M005'"
 
 
+RENAMED = [  # TYPE 001: marker OLDN renamed to the new name from 2025-01-12
+    ("OLDN OLDN", T0, "2025 01 11 23 59 59", "OLDN*"),
+    ("OLDN 99999M001", "2025 01 12 00 00 00", "", "OLDN*"),
+]
+RENAMED_ROWS = [
+    ("OLDN OLDN", T0, "2025 01 11 23 59 59"),
+    ("OLDN 99999M001", "2025 01 12 00 00 00", OPEN),
+]
+
+
+def _renamed(abb: list[str], days, renamings=RENAMED):
+    return sf.check_station_files(
+        sta=("X.STA", sta_text(RENAMED_ROWS, renamings=renamings)),
+        abb=("X.ABB", abb_text(abb)),
+        coverage=_coverage({d: {"OLDN"} for d in days}),
+        days=days,
+        year=2025,
+    )
+
+
+def test_a_renamed_station_needs_a_line_for_its_current_name():
+    """RXOBV3 renames the marker through TYPE 001: after the rename only the
+    new name will do, and a listed old name does not pass the station."""
+    (f,) = _renamed(["OLDN OLDN"], [20])
+    assert (f.kind, f.station, f.blocking) == ("missing_abb", "OLDN", True)
+    assert f.detail == "RINEX on DOY 020 but no line for 'OLDN 99999M001'"
+
+
+def test_a_rename_inside_the_run_blocks_only_the_days_after_it():
+    (f,) = _renamed(["OLDN OLDN"], range(10, 16))
+    assert f.detail == "RINEX on DOY 012-015 but no line for 'OLDN 99999M001'"
+    (g,) = _renamed(["OLDN 99999M001"], range(10, 16))
+    assert g.detail == "RINEX on DOY 010-011 but no line for 'OLDN OLDN'"
+    assert _renamed(["OLDN OLDN", "OLDN 99999M001"], range(10, 16)) == []
+
+
+def test_without_a_usable_renaming_one_listed_name_passes():
+    """A TYPE 001 date that does not parse: the name cannot be told, so the
+    check falls back to one listed name (sta_bad_date reports the date)."""
+    bad = [("OLDN OLDN", T0, "2025 99 99 00 00 00", "OLDN*"), RENAMED[1]]
+    assert _renamed(["OLDN OLDN"], [20], renamings=bad) == []
+
+
+def test_overlapping_renamings_take_the_first_row_as_gtstna_does():
+    """GTSTNA takes the first TYPE 001 row in file order that matches and
+    holds the time; a listed second name does not help."""
+    both = [("BILI 12363M001", T0, "", "BILI*"), ("BILI BILI", T0, "", "BILI*")]
+    rows = [("BILI BILI", T0, OPEN), ("BILI 12363M001", T0, OPEN)]
+
+    def check(abb):
+        return sf.check_station_files(
+            sta=("X.STA", sta_text(rows, renamings=both)),
+            abb=("X.ABB", abb_text(abb)),
+            coverage=_coverage({10: {"BILI"}}),
+            days=[10],
+            year=2025,
+        )
+
+    assert [f.detail for f in check(["BILI BILI"])] == [
+        "RINEX on DOY 010 but no line for 'BILI 12363M001'"
+    ]
+    assert check(["BILI 12363M001"]) == []
+
+
+def test_a_day_no_renaming_covers_is_its_own_problem():
+    """Rows match but none overlaps DOY 13: RXOSTA reports the station not
+    listed in TYPE 001, and R2S_GEN's TSTANAM ERROR stops the run."""
+    gap = [RENAMED[0], ("OLDN 99999M001", "2025 01 15 00 00 00", "", "OLDN*")]
+    (f,) = _renamed(["OLDN OLDN", "OLDN 99999M001"], [13], renamings=gap)
+    assert (f.kind, f.blocking) == ("sta_no_rename", True)
+    assert f.detail.startswith("RINEX on DOY 013 but no TYPE 001 row renames OLDN")
+
+
+def test_blank_from_and_to_hold_every_day():
+    assert _renamed(["OLDN 99999M001"], [20], renamings=[("OLDN 99999M001", "", "", "OLDN*")]) == []
+
+
 @NEWLINES
 def test_a_station_with_data_and_no_abb_line_blocks(newline):
     """PHSUP 2026 DOY 230: RXOBV3 stopped with `Station not found in
