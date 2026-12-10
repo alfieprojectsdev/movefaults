@@ -367,6 +367,14 @@ def rxobv3_abbupd(opt_root: Path, pcf_text: str) -> tuple[str, str]:
         # A 5.2-style panel writes Windows separators (${P}\\LUZON\\STA\\...).
         path = (table.group(1) or "").strip().replace("\\", "/") if table else None
         crdinf = pcf_variable(pcf_text, "V_CRDINF")
+        # $(ABBINF) and the like are the PCF's V_ variables (stock LPD_APR reads
+        # $(ABBINF).ABB): substitute them before comparing the file name.
+        if path:
+            path = re.sub(
+                r"\$\((\w+)\)",
+                lambda m: pcf_variable(pcf_text, f"V_{m.group(1)}") or m.group(0),
+                path,
+            )
         base = path.rsplit("/", 1)[-1].upper() if path else ""
         same = {"$(CRDINF).ABB", f"{crdinf}.ABB".upper() if crdinf else "$(CRDINF).ABB"}
         if path == "":

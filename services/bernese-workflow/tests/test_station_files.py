@@ -660,64 +660,72 @@ def test_a_full_name_mismatch_blocks_with_the_header_as_its_reason(newline):
     assert f.detail == "RINEX on DOY 010-011 but header 'PTAG' != 'PTAG 22006M005'"
 
 
+RENAMED = [  # TYPE 001: marker OLDN renamed to the new name from 2025-01-12
+    ("OLDN OLDN", T0, "2025 01 11 23 59 59", "OLDN*"),
+    ("OLDN 99999M001", "2025 01 12 00 00 00", "", "OLDN*"),
+]
+RENAMED_ROWS = [
+    ("OLDN OLDN", T0, "2025 01 11 23 59 59"),
+    ("OLDN 99999M001", "2025 01 12 00 00 00", OPEN),
+]
+
+
+def _renamed(abb: list[str], days, renamings=RENAMED):
+    return sf.check_station_files(
+        sta=("X.STA", sta_text(RENAMED_ROWS, renamings=renamings)),
+        abb=("X.ABB", abb_text(abb)),
+        coverage=_coverage({d: {"OLDN"} for d in days}),
+        days=days,
+        year=2025,
+    )
+
+
 def test_a_renamed_station_needs_a_line_for_its_current_name():
-    """A listed old name does not pass a station renamed in the STA: RXOBV3
-    looks up the name in force (DAE2's case, had it been a rename)."""
-    rows = [
-        ("OLDN OLDN", T0, "2010 01 01 00 00 00"),
-        ("OLDN 99999M001", "2010 01 01 00 00 00", OPEN),
-    ]
-    findings = sf.check_station_files(
-        sta=("X.STA", sta_text(rows)),
-        abb=("X.ABB", abb_text(["OLDN OLDN"])),
-        coverage=_coverage({10: {"OLDN"}}),
-        days=[10],
-        year=2025,
-    )
-    (f,) = findings
+    """RXOBV3 renames the marker through TYPE 001: after the rename only the
+    new name will do, and a listed old name does not pass the station."""
+    (f,) = _renamed(["OLDN OLDN"], [20])
     assert (f.kind, f.station, f.blocking) == ("missing_abb", "OLDN", True)
-    assert f.detail == "RINEX on DOY 010 but no line for 'OLDN 99999M001'"
+    assert f.detail == "RINEX on DOY 020 but no line for 'OLDN 99999M001'"
 
 
-def test_a_rename_inside_the_run_blocks_the_days_of_the_unlisted_name():
-    """Renamed on DOY 12 of a DOY 10-15 run, old name listed: DOY 12-15 have
-    only the new name in force, so RXOBV3 stops on them."""
-    rows = [
-        ("OLDN OLDN", T0, "2025 01 12 00 00 00"),
-        ("OLDN 99999M001", "2025 01 12 00 00 00", OPEN),
-    ]
-    findings = sf.check_station_files(
-        sta=("X.STA", sta_text(rows)),
-        abb=("X.ABB", abb_text(["OLDN OLDN"])),
-        coverage=_coverage({d: {"OLDN"} for d in range(10, 16)}),
-        days=range(10, 16),
-        year=2025,
-    )
-    (f,) = findings
-    assert (f.kind, f.blocking) == ("missing_abb", True)
+def test_a_rename_inside_the_run_blocks_only_the_days_after_it():
+    (f,) = _renamed(["OLDN OLDN"], range(10, 16))
     assert f.detail == "RINEX on DOY 012-015 but no line for 'OLDN 99999M001'"
+    (g,) = _renamed(["OLDN 99999M001"], range(10, 16))
+    assert g.detail == "RINEX on DOY 010-011 but no line for 'OLDN OLDN'"
+    assert _renamed(["OLDN OLDN", "OLDN 99999M001"], range(10, 16)) == []
 
 
-def test_a_second_sta_name_in_force_without_an_abb_line_only_warns():
-    """RXOBV3 uses one of a code's names, and which one is not known from the
-    datapool: one listed name passes, and an unlisted name in force on the run
-    days is a warning. A name whose rows ended earlier is not mentioned."""
-    rows = [
-        ("BILI BILI", T0, OPEN),
-        ("BILI 12363M001", T0, OPEN),
-        ("OLDN OLDN", T0, "2010 01 01 00 00 00"),
-        ("OLDN 99999M001", "2010 01 01 00 00 00", OPEN),
-    ]
+def test_without_a_usable_renaming_one_listed_name_passes():
+    """A TYPE 001 date that does not parse: the name cannot be told, so the
+    check falls back to one listed name (sta_bad_date reports the date)."""
+    bad = [("OLDN OLDN", T0, "2025 99 99 00 00 00", "OLDN*"), RENAMED[1]]
+    assert _renamed(["OLDN OLDN"], [20], renamings=bad) == []
+
+
+def test_two_names_from_overlapping_renamings_one_listed_warns():
+    both = [("BILI BILI", T0, "", "BILI*"), ("BILI 12363M001", T0, "", "BILI*")]
+    rows = [("BILI BILI", T0, OPEN), ("BILI 12363M001", T0, OPEN)]
     findings = sf.check_station_files(
-        sta=("X.STA", sta_text(rows)),
-        abb=("X.ABB", abb_text(["BILI BILI", "OLDN 99999M001"])),
-        coverage=_coverage({10: {"BILI", "OLDN"}}),
+        sta=("X.STA", sta_text(rows, renamings=both)),
+        abb=("X.ABB", abb_text(["BILI BILI"])),
+        coverage=_coverage({10: {"BILI"}}),
         days=[10],
         year=2025,
     )
     (f,) = findings
     assert (f.kind, f.station, f.blocking) == ("missing_abb", "BILI", False)
-    assert f.detail.startswith("'BILI 12363M001' is in force on DOY 010 with no line")
+    assert "renames BILI to 'BILI 12363M001' on DOY 010" in f.detail
+    none_listed = sf.check_station_files(
+        sta=("X.STA", sta_text(rows, renamings=both)),
+        abb=("X.ABB", abb_text(["AGUS AGUS"])),
+        coverage=_coverage({10: {"BILI"}}),
+        days=[10],
+        year=2025,
+    )
+    assert [g.detail for g in none_listed] == [
+        "RINEX on DOY 010 but no line for 'BILI BILI' or 'BILI 12363M001'"
+    ]
 
 
 @NEWLINES

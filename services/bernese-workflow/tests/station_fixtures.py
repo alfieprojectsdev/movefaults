@@ -44,9 +44,30 @@ def sta_row(name: str, start: str, end: str, receiver: str = "LEICA GR50") -> st
     return row
 
 
-def sta_text(rows: list[tuple], newline: str = "\n") -> str:
-    """A .STA file holding ``rows``, each (name, from, to[, receiver])."""
-    lines = _STA_HEADER + [sta_row(*r) for r in rows] + _STA_FOOTER
+def renaming_row(name: str, start: str, end: str, pattern: str) -> str:
+    """One TYPE 001 row: name 1-16, FROM 28-46, TO 49-67, old name 70-89."""
+    row = f"{name:<16}      001  {start}  {end or ' ' * 19}  {pattern:<20}  synthetic"
+    assert row[27:46] == start and row[69:89].strip() == pattern
+    return row
+
+
+def sta_text(rows: list[tuple], newline: str = "\n", renamings: list[tuple] = ()) -> str:
+    """A .STA file holding ``rows``, each (name, from, to[, receiver]), and a
+    TYPE 001 section when ``renamings`` (name, from, to, pattern) are given."""
+    type001 = []
+    if renamings:
+        type001 = [
+            "TYPE 001: RENAMING OF STATIONS",
+            "------------------------------",
+            "",
+            "STATION NAME          FLG          FROM                   TO         OLD STATION NAME",
+            "****************      ***  YYYY MM DD HH MM SS  YYYY MM DD HH MM SS  ********************",
+            *[renaming_row(*r) for r in renamings],
+            "",
+            "",
+        ]
+    head = _STA_HEADER[:6] + type001 + _STA_HEADER[6:]
+    lines = head + [sta_row(*r) for r in rows] + _STA_FOOTER
     return newline.join(lines) + newline
 
 
