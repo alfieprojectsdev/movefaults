@@ -171,7 +171,7 @@ def _block_problems(b: dict) -> tuple[list[str], str]:
             f"as '{b['code']}'"
         )
     if key is None:
-        problems.append(f"no '$$ {b['code']},' key line: GTOCNL would not match the station")
+        problems.append(f"no '$$ {b['code'][:4]},' key line: GTOCNL would not match the station")
         where = "missing"
     elif key < 3:
         where = "early"  # merge_blq.py pads it to the third line
@@ -260,12 +260,13 @@ def check_blq_reply(s: Settings, c: Campaign, year: int, reply: str) -> dict:
     in_blq = stations_in("BLQ", target)
     # Bernese never reads these; merge_blq.py counts them as present and skips
     # them, and --replace rewrites them where they are, still after the marker.
-    hidden = {b["code"] for b in blq_blocks(target) if b["after_end"]} - set(in_blq)
-    # Codes merge_blq.py sees as present before the marker: it upper-cases the
-    # header, so `  albu` counts, and an OLMPP `  ALBU_ALBU` is ALBU.
-    existing = set(in_blq) | {
-        b["code"].split("_")[0] for b in blq_blocks(target) if not b["after_end"]
-    }
+    target_blocks = blq_blocks(target)
+    # merge_blq.py's keys before the marker: the header token, upper-cased,
+    # so `  albu` is ALBU but an OLMPP `  ALBU_ALBU` stays ALBU_ALBU.
+    merge_keys = {b["code"] for b in target_blocks if not b["after_end"]}
+    # Every station with some block before the marker, by its 4-character code.
+    existing = set(in_blq) | {k.split("_")[0] for k in merge_keys}
+    hidden = {b["code"].split("_")[0] for b in target_blocks if b["after_end"]} - existing
     in_sta = (
         stations_in("STA", files["STA"].read_text(errors="replace"))
         if files["STA"].is_file()
@@ -297,10 +298,15 @@ def check_blq_reply(s: Settings, c: Campaign, year: int, reply: str) -> dict:
                 "delete that block by hand first"
             )
         elif (unread := blq_status(target, code, in_sta.get(code, set()))) == "ok" and (
-            code not in in_blq
+            code not in merge_keys
         ):
-            # Read by Bernese though stations_in does not list it (`  LORE_LORE`).
-            status = "already in the BLQ: merge_blq.py skips it unless given --replace"
+            # Bernese reads it (`  LORE_LORE`), but merge_blq.py keys it by the
+            # whole token, so a merge would add a second block Bernese never reads.
+            status = f"already in {blq_path.name}, headed so merge_blq.py does not match it"
+            why.append(
+                f"merging would add a second {code} block that Bernese never reads: put new "
+                "values into the existing block by hand"
+            )
         elif code in existing and unread != "ok":
             if unread == "absent":  # a header merge_blq.py sees and Bernese does not
                 unread = "its header is not two blanks and the code in capitals"
@@ -312,7 +318,7 @@ def check_blq_reply(s: Settings, c: Campaign, year: int, reply: str) -> dict:
                 f"remove or fix the existing {code} block in {blq_path.name} by hand, "
                 "then merge this one"
             )
-        elif code in existing:
+        elif unread == "ok":
             status = "already in the BLQ: merge_blq.py skips it unless given --replace"
         elif code not in in_sta:
             status = f"not in {files['STA'].name}: no run of this campaign reads it"

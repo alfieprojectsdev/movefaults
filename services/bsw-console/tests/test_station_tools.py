@@ -188,8 +188,10 @@ def test_a_header_out_of_column_or_in_olmpp_form_is_judged_as_bernese_reads_it(b
     reply = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, HEADER + block("ALBU"))
     assert "in capitals" in reply["stations"][0]["status"] and not reply["ready"]
     blq.write_text(text.replace("  ALBU\n", "  ALBU_ALBU\n", 1))  # OLMPP form: read
-    row = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, HEADER + block("ALBU"))["stations"][0]
-    assert row["status"].startswith("already in the BLQ")
+    reply = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, HEADER + block("ALBU"))
+    row = reply["stations"][0]
+    # merge_blq.py keys it ALBU_ALBU, so merging would add a second, unread block
+    assert "does not match it" in row["status"] and not reply["ready"]
 
 
 def test_a_re_headed_copy_is_requested_again_and_removed_by_hand_first(bsw, ref):

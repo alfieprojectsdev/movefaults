@@ -97,6 +97,17 @@ def coverage(s: Settings, c: Campaign, year: int) -> dict:
         if ext == "BLQ":
             blq_text = text
     codes = sorted(set().union(*[set(v) for v in found.values()]))
+    # Every code with a block header before the marker, however written
+    # (`  albu`, `   ALBU`, `  ALBU_ALBU`): a block that is there but unread
+    # is described as such, not as missing.
+    headed = set(found["BLQ"])
+    for line in blq_text.splitlines():
+        if line.startswith("$$") and "END TABLE" in line:
+            break
+        tok = line.split()
+        if line.startswith("  ") and tok and not tok[0].startswith("$$"):
+            if not re.match(r"^[-+.\d]", tok[0]):
+                headed.add(tok[0].upper().split("_")[0][:4])
     rows = []
     for code in codes:
         cells = {}
@@ -114,7 +125,7 @@ def coverage(s: Settings, c: Campaign, year: int) -> dict:
         why = blq_status(blq_text, code, found["STA"].get(code, set())) if blq_text else "absent"
         # `  LORE_LORE` is read by Bernese though stations_in does not list it.
         cells["BLQ"] = max(cells["BLQ"], 1) if why == "ok" else 0
-        if code in found["STA"] and why == "absent" and code not in found["BLQ"]:
+        if code in found["STA"] and why == "absent" and code not in headed:
             notes.append("Not in the BLQ: ocean loading would fail (GTOCNL).")
         elif code in found["STA"] and why == "absent":
             notes.append(
