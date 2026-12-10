@@ -225,7 +225,7 @@ def test_a_reply_header_must_be_written_as_bernese_reads_it(bsw, ref):
         "not in column 3" in w for w in why(block("BTNG").replace("  BTNG\n", "   BTNG\n", 1))
     )
     lower_olmpp = why(block("BTNG").replace("  BTNG\n", "  btng_btng\n", 1))
-    assert not any("key line" in w for w in lower_olmpp)  # the key line is there
+    assert not any(w.startswith("no '$$") for w in lower_olmpp)  # the key line is there
     assert any("head it '  BTNG'" in w for w in lower_olmpp)
 
 
