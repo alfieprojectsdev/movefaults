@@ -178,6 +178,17 @@ def test_the_key_line_and_header_are_matched_in_capitals(bsw, ref):
     assert any("is not in capitals" in w for w in why)
 
 
+def test_a_header_out_of_column_or_in_olmpp_form_is_judged_as_bernese_reads_it(bsw, ref):
+    blq = ref / "LUZON.BLQ"
+    text = blq.read_text()
+    blq.write_text(text.replace("  ALBU\n", "   ALBU\n", 1))  # three blanks: not read
+    row = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, HEADER + block("ALBU"))["stations"][0]
+    assert "not two blanks and the code" in row["status"]
+    blq.write_text(text.replace("  ALBU\n", "  ALBU_ALBU\n", 1))  # OLMPP form: read
+    row = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, HEADER + block("ALBU"))["stations"][0]
+    assert row["status"].startswith("already in the BLQ")
+
+
 def test_a_re_headed_copy_is_requested_again_and_removed_by_hand_first(bsw, ref):
     """ALBU's block re-headed from DAEJ (name line `$$ DAEJ,`): Bernese skips it,
     so the request asks Onsala for ALBU, and the reply check asks for the bad

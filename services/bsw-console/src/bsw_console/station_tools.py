@@ -155,8 +155,14 @@ def _block_problems(b: dict) -> tuple[list[str], str]:
     # GTOCNL compares columns 4-7 of that line with the code (OLNUMB(2:5)),
     # exactly: a Fortran string comparison, so letter case counts.
     header = lines[0].split()[0]
+    # Against the header as written; a lower-case header with a capital key
+    # line is one problem (the header), reported below.
     key = next(
-        (i for i, ln in enumerate(lines[1:], 1) if ln.startswith("$$") and ln[3:7] == header[:4]),
+        (
+            i
+            for i, ln in enumerate(lines[1:], 1)
+            if ln.startswith("$$") and ln[3:7] in (header[:4], b["code"])
+        ),
         None,
     )
     if header != b["code"]:
@@ -277,9 +283,14 @@ def check_blq_reply(s: Settings, c: Campaign, year: int, reply: str) -> dict:
                 "merge_blq.py treats it as present and leaves it after the marker: move or "
                 "delete that block by hand first"
             )
-        elif b["code"] in in_blq and (
-            unread := blq_status(target, b["code"], in_sta.get(b["code"], set()))
-        ) not in ("ok", "absent"):
+        elif (unread := blq_status(target, b["code"], in_sta.get(b["code"], set()))) == "ok" and b[
+            "code"
+        ] not in in_blq:
+            # Read by Bernese though stations_in does not list it (`  LORE_LORE`).
+            status = "already in the BLQ: merge_blq.py skips it unless given --replace"
+        elif b["code"] in in_blq and unread != "ok":
+            if unread == "absent":  # listed by stations_in, but not in column 3
+                unread = "its header is not two blanks and the code, where Bernese reads it"
             # merge_blq.py keys blocks by header over the whole file and needs
             # two leading blanks, so --replace may rewrite another block than
             # the one Bernese skips. The safe order: remove it, then merge.
