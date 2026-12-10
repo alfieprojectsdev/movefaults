@@ -165,7 +165,7 @@ def _block_problems(b: dict) -> tuple[list[str], str]:
         ),
         None,
     )
-    if header != b["code"]:
+    if header[:4] != b["code"][:4]:
         problems.append(
             f"the header '{header}' is not in capitals: Bernese matches the code exactly, "
             f"as '{b['code']}'"
@@ -210,9 +210,16 @@ def onsala_request(s: Settings, c: Campaign, year: int) -> dict:
     # requested; the reply check then asks for the bad block to be removed by
     # hand first. Other unread blocks are listed apart, as hand fixes.
     status = {code: blq_status(text["BLQ"], code, in_sta[code]) for code in in_sta}
-    in_blq = {code for code, why in status.items() if why == "ok" or not _refetch(why)}
+    in_blq = {code for code, why in status.items() if not _refetch(why)}
+    seen = set(stations_in("BLQ", text["BLQ"])) | {
+        b["code"].split("_")[0] for b in blq_blocks(text["BLQ"]) if not b["after_end"]
+    }
     not_read = sorted(
-        f"{code}: {why}" for code, why in status.items() if why not in ("ok", "absent")
+        f"{code}: {why}"
+        if why != "absent"
+        else f"{code}: its header is not two blanks and the code in capitals"
+        for code, why in status.items()
+        if why != "ok" and (why != "absent" or code in seen)
     )
     crd = read_crd(text["CRD"])
     by_code: dict[str, list[tuple[str, list[float]]]] = {}
@@ -254,6 +261,11 @@ def check_blq_reply(s: Settings, c: Campaign, year: int, reply: str) -> dict:
     # Bernese never reads these; merge_blq.py counts them as present and skips
     # them, and --replace rewrites them where they are, still after the marker.
     hidden = {b["code"] for b in blq_blocks(target) if b["after_end"]} - set(in_blq)
+    # Codes merge_blq.py sees as present before the marker: it upper-cases the
+    # header, so `  albu` counts, and an OLMPP `  ALBU_ALBU` is ALBU.
+    existing = set(in_blq) | {
+        b["code"].split("_")[0] for b in blq_blocks(target) if not b["after_end"]
+    }
     in_sta = (
         stations_in("STA", files["STA"].read_text(errors="replace"))
         if files["STA"].is_file()
@@ -272,40 +284,41 @@ def check_blq_reply(s: Settings, c: Campaign, year: int, reply: str) -> dict:
     seen: set[str] = set()
     for b in blocks:
         why, key = _block_problems(b)
+        code = b["code"].split("_")[0]  # `  ALBU_ALBU` (OLMPP) is ALBU
         if b["after_end"]:
             why.append("after '$$ END TABLE' in the reply")
-        if b["code"] in seen:
+        if code in seen:
             why.append("twice in the reply")
-        seen.add(b["code"])
-        if b["code"] in hidden:
+        seen.add(code)
+        if code in hidden:
             status = f"in {blq_path.name} after '$$ END TABLE', where Bernese never reads it"
             why.append(
                 "merge_blq.py treats it as present and leaves it after the marker: move or "
                 "delete that block by hand first"
             )
-        elif (unread := blq_status(target, b["code"], in_sta.get(b["code"], set()))) == "ok" and b[
-            "code"
-        ] not in in_blq:
+        elif (unread := blq_status(target, code, in_sta.get(code, set()))) == "ok" and (
+            code not in in_blq
+        ):
             # Read by Bernese though stations_in does not list it (`  LORE_LORE`).
             status = "already in the BLQ: merge_blq.py skips it unless given --replace"
-        elif b["code"] in in_blq and unread != "ok":
-            if unread == "absent":  # listed by stations_in, but not in column 3
-                unread = "its header is not two blanks and the code, where Bernese reads it"
+        elif code in existing and unread != "ok":
+            if unread == "absent":  # a header merge_blq.py sees and Bernese does not
+                unread = "its header is not two blanks and the code in capitals"
             # merge_blq.py keys blocks by header over the whole file and needs
             # two leading blanks, so --replace may rewrite another block than
             # the one Bernese skips. The safe order: remove it, then merge.
             status = f"in {blq_path.name}, but Bernese does not read that block ({unread})"
             why.append(
-                f"remove or fix the existing {b['code']} block in {blq_path.name} by hand, "
+                f"remove or fix the existing {code} block in {blq_path.name} by hand, "
                 "then merge this one"
             )
-        elif b["code"] in in_blq:
+        elif code in existing:
             status = "already in the BLQ: merge_blq.py skips it unless given --replace"
-        elif b["code"] not in in_sta:
+        elif code not in in_sta:
             status = f"not in {files['STA'].name}: no run of this campaign reads it"
         else:
             status = "new"
-        rows.append({"station": b["code"], "status": status, "key_line": key, "problems": why})
+        rows.append({"station": code, "status": status, "key_line": key, "problems": why})
     ours, theirs = blq_settings(target), blq_settings(reply)
     differ = [
         f"{k}: the reply has {theirs[k]}, {blq_path.name} has {ours[k]}"

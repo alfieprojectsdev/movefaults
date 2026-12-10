@@ -111,15 +111,16 @@ def coverage(s: Settings, c: Campaign, year: int) -> dict:
         # The BLQ cell counts a block only where Bernese reads it: the plan's
         # rule (station_files.blq_status), name line included, so the page and
         # `bernese-run-year --plan` agree on which stations are covered.
-        why = (
-            blq_status(blq_text, code, found["STA"].get(code, set()))
-            if blq_text and (code in found["STA"] or code in found["BLQ"])
-            else "absent"
-        )
+        why = blq_status(blq_text, code, found["STA"].get(code, set())) if blq_text else "absent"
         # `  LORE_LORE` is read by Bernese though stations_in does not list it.
         cells["BLQ"] = max(cells["BLQ"], 1) if why == "ok" else 0
-        if code in found["STA"] and why == "absent":
+        if code in found["STA"] and why == "absent" and code not in found["BLQ"]:
             notes.append("Not in the BLQ: ocean loading would fail (GTOCNL).")
+        elif code in found["STA"] and why == "absent":
+            notes.append(
+                "BLQ block not read by Bernese: its header is not in the column Bernese reads. "
+                "Ocean loading would fail (GTOCNL)."
+            )
         elif code in found["BLQ"] and code not in found["STA"] and why != "ok":
             notes.append(
                 "BLQ block not read by Bernese: "

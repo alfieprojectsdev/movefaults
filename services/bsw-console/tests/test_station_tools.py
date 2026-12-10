@@ -184,6 +184,9 @@ def test_a_header_out_of_column_or_in_olmpp_form_is_judged_as_bernese_reads_it(b
     blq.write_text(text.replace("  ALBU\n", "   ALBU\n", 1))  # three blanks: not read
     row = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, HEADER + block("ALBU"))["stations"][0]
     assert "not two blanks and the code" in row["status"]
+    blq.write_text(text.replace("  ALBU\n", "  albu\n", 1))  # lower case: not read
+    reply = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, HEADER + block("ALBU"))
+    assert "in capitals" in reply["stations"][0]["status"] and not reply["ready"]
     blq.write_text(text.replace("  ALBU\n", "  ALBU_ALBU\n", 1))  # OLMPP form: read
     row = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, HEADER + block("ALBU"))["stations"][0]
     assert row["status"].startswith("already in the BLQ")
