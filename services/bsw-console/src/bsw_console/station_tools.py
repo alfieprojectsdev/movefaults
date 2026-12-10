@@ -151,15 +151,18 @@ def _block_problems(b: dict) -> tuple[list[str], str]:
         problems.append(
             f"{len(numeric) - len(good)} other line(s) inside the block that are not 11 numbers"
         )
-    # GTOCNL compares columns 4-7 of that line with the code (OLNUMB(2:5)).
+    # GTOCNL compares columns 4-7 of that line with the code (OLNUMB(2:5)),
+    # exactly: a Fortran string comparison, so letter case counts.
     key = next(
-        (
-            i
-            for i, ln in enumerate(lines[1:], 1)
-            if ln.startswith("$$") and ln[3:7].upper() == b["code"]
-        ),
+        (i for i, ln in enumerate(lines[1:], 1) if ln.startswith("$$") and ln[3:7] == b["code"]),
         None,
     )
+    header = lines[0].split()[0]
+    if header != b["code"]:
+        problems.append(
+            f"the header '{header}' is not in capitals: Bernese matches the code exactly, "
+            f"as '{b['code']}'"
+        )
     if key is None:
         problems.append(f"no '$$ {b['code']},' key line: GTOCNL would not match the station")
         where = "missing"

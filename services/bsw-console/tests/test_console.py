@@ -333,6 +333,17 @@ def test_station_coverage_flags_two_names_and_the_blq_gap(bsw):
     assert rows["ALBU"]["cells"]["BLQ"] == 1
 
 
+def test_station_coverage_counts_a_blq_block_only_where_bernese_reads_it(bsw):
+    """A block copied from another station and only re-headed (PHSUP 2026 DOY
+    230, DAE2 under a `$$ DAEJ,` name line) is not coverage: the plan refuses
+    it, and the page says why."""
+    blq = bsw.datapool / "REF54" / "LUZON.BLQ"
+    blq.write_text(blq.read_text().replace("$$ ALBU,", "$$ DAEJ,"))
+    rows = {r["station"]: r for r in stations.coverage(bsw, bsw.campaigns[0], YEAR)["rows"]}
+    assert rows["ALBU"]["cells"]["BLQ"] == 0
+    assert any("names 'DAEJ'" in n for n in rows["ALBU"]["notes"])
+
+
 # ----------------------------------------------------------------------------- settings
 
 

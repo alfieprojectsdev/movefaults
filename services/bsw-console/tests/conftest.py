@@ -181,7 +181,8 @@ def build(tmp_path: Path) -> Settings:
         "TYPE 001: RENAMING OF STATIONS\n\nSTATION NAME\n*****\nBILI BILI  001\nALBU ALBU  001\n\nTYPE 002: STATION INFORMATION\n"
     )
     (ref / "LUZON.BLQ").write_text(
-        "$$ header\n  ALBU               ALBU\n  .01 .02\n$$ END TABLE\n  BILI   after the table, unread\n"
+        "$$ header\n  ALBU               ALBU\n$$ FES2004_PP ID\n$$\n$$ ALBU,  RADI TANG\n"
+        "  .01 .02\n$$ END TABLE\n  BILI   after the table, unread\n"
     )
     # The time series reads <V_RESULT>/STA of every year: LUZON 2020 and 2021
     # here. The 2025 day fixtures hold no estimated station, so they add nothing.

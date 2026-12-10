@@ -168,6 +168,16 @@ def test_the_key_line_is_matched_as_gtocnl_reads_it(bsw, ref):
     assert t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, reply)["stations"][0]["key_line"] == "ok"
 
 
+def test_the_key_line_and_header_are_matched_in_capitals(bsw, ref):
+    """GTOCNL's comparisons are exact Fortran string compares."""
+    lower_key = HEADER + block("BTNG").replace("$$ BTNG,", "$$ btng,")
+    r = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, lower_key)["stations"][0]
+    assert r["key_line"] == "missing"
+    lower_header = HEADER + block("BTNG").replace("  BTNG\n", "  btng\n", 1)
+    why = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, lower_header)["stations"][0]["problems"]
+    assert any("is not in capitals" in w for w in why)
+
+
 def test_stray_lines_in_a_block_are_named_apart_from_the_row_count(bsw, ref):
     reply = HEADER + block("BTNG") + "sent from the service\n"
     why = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, reply)["stations"][0]["problems"]
