@@ -160,7 +160,7 @@ def _block_problems(b: dict) -> tuple[list[str], str]:
     if "_" in header:
         problems.append(
             f"the header '{header}' is OLMPP's form: merge_blq.py cannot place its key line; "
-            f"head it '  {header[:4]}'"
+            f"head it '  {header[:4].upper()}'"
         )
     if not (lines[0].startswith("  ") and lines[0][2:3] != " "):
         problems.append("the header is not in column 3, where Bernese reads the code")
@@ -170,14 +170,14 @@ def _block_problems(b: dict) -> tuple[list[str], str]:
         (
             i
             for i, ln in enumerate(lines[1:], 1)
-            if ln.startswith("$$") and ln[3:7] in (header[:4], b["code"])
+            if ln.startswith("$$") and ln[3:7] in (header[:4], b["code"][:4])
         ),
         None,
     )
-    if header[:4] != b["code"][:4]:
+    if header[:4] != b["code"][:4]:  # b["code"] is the header upper-cased
         problems.append(
             f"the header '{header}' is not in capitals: Bernese matches the code exactly, "
-            f"as '{b['code']}'"
+            f"as '{b['code'][:4]}'"
         )
     if key is None:
         problems.append(f"no '$$ {b['code'][:4]},' key line: GTOCNL would not match the station")
