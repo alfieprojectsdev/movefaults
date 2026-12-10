@@ -92,7 +92,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import fnmatch
 import re
 import sys
 from collections.abc import Iterable, Mapping
@@ -348,6 +347,7 @@ KINDS = (
     "missing_blq",
     "missing_atl",
     "missing_abb",
+    "sta_no_rename",
     "sta_no_window",
     "sta_part_window",
 )
@@ -669,26 +669,45 @@ def sta_type001_rows(content: str) -> list[Renaming]:
     return rows
 
 
-def _renamed_to(code: str, day_start: dt.datetime, renamings: list[Renaming]) -> str | None:
-    """The name RXOBV3 gives a marker ``code`` at ``day_start``, or None if
-    that cannot be told here.
+def wildcard_match(pattern: str, name: str) -> bool:
+    """Bernese's WILDCD: ``*`` any run, ``?`` and ``%`` one character, the rest literal."""
+    rx = "".join(
+        ".*" if ch == "*" else "." if ch in "?%" else re.escape(ch) for ch in pattern.rstrip()
+    )
+    return re.fullmatch(rx, name.rstrip()) is not None
 
-    As GTSTNA.f90 does it: the first TYPE 001 row in file order whose old-name
-    pattern matches the marker and whose window holds the time (inclusive)
-    gives the name; when rows match but none holds the time, the marker is
-    kept as it is (or GTSTNA stops, depending on the caller), so the name is
-    the code. The datapool is keyed by the 4-character code, which is the
-    marker for every station here, and every TYPE 001 pattern in gps3's REF54
-    is CODE* (2026-12-10). None: no row matches the code at all (a pattern
-    written for a longer marker, say), or a matching row's dates are unusable.
+
+# RXOSTA compares a row's window with the RINEX file's data span: a daily file
+# runs from 00:00 to its last epoch, 23:59:30 at the 30 s sampling used here.
+_LAST_EPOCH = dt.timedelta(hours=23, minutes=59, seconds=30)
+_TOL = dt.timedelta(microseconds=100)  # m_time's defaultTimeTol
+
+
+def _rxosta_overlap(a0, a1, b0, b1) -> bool:
+    """m_time's overlapInt for [a0, a1] and [b0, b1]; None ends are open."""
+    lo, hi = dt.datetime(1900, 1, 1), dt.datetime(2200, 1, 1)  # open ends, room for _TOL
+    a0, a1, b0, b1 = a0 or lo, a1 or hi, b0 or lo, b1 or hi
+    return (a1 - _TOL >= b0 and a0 - _TOL <= b0) or (b1 - _TOL >= a0 and b0 - _TOL <= a0)
+
+
+def _renamed_to(code: str, day_start: dt.datetime, renamings: list[Renaming]) -> str | None:
+    """The name RXOBV3 gives the RINEX file of ``code`` for the day starting
+    ``day_start``: "" when no TYPE 001 row renames it, None when that cannot
+    be told (a matching row with unusable dates).
+
+    As RXOSTA.f90 does it with STANAM FILE_NAME (R2S_GEN's RXOBV3.INP): the
+    station is the first 4 characters of the file name, the code; the first
+    TYPE 001 row in file order whose window overlaps the file's data span and
+    whose old-name pattern matches (WILDCD) gives the name.
     """
-    matching = [r for r in renamings if r.pattern and fnmatch.fnmatchcase(code, r.pattern)]
-    if not matching or not all(r.usable for r in matching):
+    matching = [r for r in renamings if r.pattern and wildcard_match(r.pattern, code)]
+    if any(not r.usable for r in matching):
         return None
+    day_end = day_start + _LAST_EPOCH
     for r in matching:
-        if (r.start is None or r.start <= day_start) and (r.end is None or day_start <= r.end):
+        if _rxosta_overlap(day_start, day_end, r.start, r.end):
             return r.name
-    return code
+    return ""
 
 
 def check_abb_presence(
@@ -708,11 +727,14 @@ def check_abb_presence(
     RINEX in the run, or for every station without a datapool scan.
 
     Which name, day by day: with ``renamings`` (TYPE 001) and ``year``, the
-    name RXOBV3 renames the station's marker to at the start of each RINEX
-    day (_renamed_to, GTSTNA's rule). That name needs a line, so a station
-    renamed before or during the run needs one for its new name, and a listed
-    old name does not pass it. Where that cannot be told, or without a scan,
-    one listed STA name of the code passes.
+    name RXOSTA renames each day's RINEX file to (_renamed_to). That name needs
+    a line, so a station renamed before or during the run needs one for its
+    new name, and a listed old name does not pass it. A day no TYPE 001 row
+    renames is its own blocking finding (sta_no_rename): RXOSTA reports
+    "RINEX station name not listed in station info file (type 001)", and
+    R2S_GEN's TSTANAM ERROR stops the run there. Where the name cannot be
+    told (unusable dates, no TYPE 001 section), or without a scan, one listed
+    STA name of the code passes.
     """
     from pogf_geodetic_suite.qc.completeness import compress_ranges
 
@@ -730,7 +752,7 @@ def check_abb_presence(
             continue
         any_listed = any(listed(n) for n in names[code])
         fallback = " or ".join(f"'{n}'" for n in sorted(names[code]))
-        if active_days is None or year is None:
+        if active_days is None or year is None or not renamings:
             if not any_listed:
                 where = (
                     "no line for the STA name"
@@ -739,18 +761,28 @@ def check_abb_presence(
                 )
                 out.append(Finding(label, "missing_abb", code, f"{where} {fallback}", True))
             continue
-        rows = [r for r in renamings if r.pattern and fnmatch.fnmatchcase(code, r.pattern)]
+        rows = [r for r in renamings if r.pattern and wildcard_match(r.pattern, code)]
         missing: dict[str, list[int]] = {}  # what has no line -> its days
+        unrenamed: list[int] = []
         for d in active_days[code]:
             name = _renamed_to(code, _day_bounds(year, d)[0], rows)
             if name is None:
                 if not any_listed:
                     missing.setdefault(fallback, []).append(d)
+            elif name == "":
+                unrenamed.append(d)
             elif not listed(name):
                 missing.setdefault(f"'{name}'", []).append(d)
         if missing:
             parts = [f"DOY {compress_ranges(ds)} but no line for {w}" for w, ds in missing.items()]
             out.append(Finding(label, "missing_abb", code, "RINEX on " + "; ".join(parts), True))
+        if unrenamed:
+            out.append(
+                Finding(label, "sta_no_rename", code,
+                        f"RINEX on DOY {compress_ranges(unrenamed)} but no TYPE 001 row renames "
+                        f"{code} then: RXOBV3 reports the station not listed (type 001) and, "
+                        "with TSTANAM ERROR, stops", True)
+            )  # fmt: skip
     return out
 
 

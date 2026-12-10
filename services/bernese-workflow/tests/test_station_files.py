@@ -724,11 +724,13 @@ def test_overlapping_renamings_take_the_first_row_as_gtstna_does():
     assert check(["BILI 12363M001"]) == []
 
 
-def test_a_day_no_renaming_covers_keeps_the_marker():
-    """Rows match but none holds DOY 13: GTSTNA keeps the marker, OLDN."""
+def test_a_day_no_renaming_covers_is_its_own_problem():
+    """Rows match but none overlaps DOY 13: RXOSTA reports the station not
+    listed in TYPE 001, and R2S_GEN's TSTANAM ERROR stops the run."""
     gap = [RENAMED[0], ("OLDN 99999M001", "2025 01 15 00 00 00", "", "OLDN*")]
     (f,) = _renamed(["OLDN OLDN", "OLDN 99999M001"], [13], renamings=gap)
-    assert f.detail == "RINEX on DOY 013 but no line for 'OLDN'"
+    assert (f.kind, f.blocking) == ("sta_no_rename", True)
+    assert f.detail.startswith("RINEX on DOY 013 but no TYPE 001 row renames OLDN")
 
 
 def test_blank_from_and_to_hold_every_day():
