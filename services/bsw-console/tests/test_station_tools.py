@@ -168,6 +168,67 @@ def test_the_key_line_is_matched_as_gtocnl_reads_it(bsw, ref):
     assert t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, reply)["stations"][0]["key_line"] == "ok"
 
 
+def test_the_key_line_and_header_are_matched_in_capitals(bsw, ref):
+    """GTOCNL's comparisons are exact Fortran string compares."""
+    lower_key = HEADER + block("BTNG").replace("$$ BTNG,", "$$ btng,")
+    r = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, lower_key)["stations"][0]
+    assert r["key_line"] == "missing"
+    lower_header = HEADER + block("BTNG").replace("  BTNG\n", "  btng\n", 1)
+    why = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, lower_header)["stations"][0]["problems"]
+    assert any("is not in capitals" in w for w in why)
+
+
+def test_a_header_out_of_column_or_in_olmpp_form_is_judged_as_bernese_reads_it(bsw, ref):
+    blq = ref / "LUZON.BLQ"
+    text = blq.read_text()
+    blq.write_text(text.replace("  ALBU\n", "   ALBU\n", 1))  # three blanks: not read
+    row = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, HEADER + block("ALBU"))["stations"][0]
+    assert "not two blanks and the code" in row["status"]
+    blq.write_text(text.replace("  ALBU\n", "  albu\n", 1))  # lower case: not read
+    reply = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, HEADER + block("ALBU"))
+    assert "in capitals" in reply["stations"][0]["status"] and not reply["ready"]
+    blq.write_text(text.replace("  ALBU\n", "  ALBU_ALBU\n", 1))  # OLMPP form: read
+    reply = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, HEADER + block("ALBU"))
+    row = reply["stations"][0]
+    # merge_blq.py keys it ALBU_ALBU, so merging would add a second, unread block
+    assert "does not match it" in row["status"] and not reply["ready"]
+
+
+def test_a_re_headed_copy_is_requested_again_and_removed_by_hand_first(bsw, ref):
+    """ALBU's block re-headed from DAEJ (name line `$$ DAEJ,`): Bernese skips it,
+    so the request asks Onsala for ALBU, and the reply check asks for the bad
+    block to be removed by hand before merging (merge_blq --replace may rewrite
+    another block). A station with no block is not listed as unread."""
+    blq = ref / "LUZON.BLQ"
+    blq.write_text(blq.read_text().replace("$$ ALBU,", "$$ DAEJ,"))
+    r = t.onsala_request(bsw, bsw.campaigns[0], YEAR)
+    assert any(line.startswith("ALBU ") for line in r["lines"])
+    assert any(n.startswith("ALBU: the name line") for n in r["not_read"])
+    assert not any(n.startswith("BTNG") for n in r["not_read"])  # absent, not unread
+    reply = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, HEADER + block("ALBU"))
+    row = reply["stations"][0]
+    assert "Bernese does not read that block" in row["status"]
+    assert any("by hand, then merge" in p for p in row["problems"])
+    assert not reply["ready"]
+
+
+def test_a_reply_header_must_be_written_as_bernese_reads_it(bsw, ref):
+    def why(reply):
+        return t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, HEADER + reply)["stations"][0][
+            "problems"
+        ]
+
+    assert any(
+        "OLMPP's form" in w for w in why(block("BTNG").replace("  BTNG\n", "  BTNG_BTNG\n", 1))
+    )
+    assert any(
+        "not in column 3" in w for w in why(block("BTNG").replace("  BTNG\n", "   BTNG\n", 1))
+    )
+    lower_olmpp = why(block("BTNG").replace("  BTNG\n", "  btng_btng\n", 1))
+    assert not any(w.startswith("no '$$") for w in lower_olmpp)  # the key line is there
+    assert any("head it '  BTNG'" in w for w in lower_olmpp)
+
+
 def test_stray_lines_in_a_block_are_named_apart_from_the_row_count(bsw, ref):
     reply = HEADER + block("BTNG") + "sent from the service\n"
     why = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, reply)["stations"][0]["problems"]

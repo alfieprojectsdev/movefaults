@@ -11,11 +11,15 @@ import re
 from pathlib import Path
 
 from bernese_workflow.run_plan import expand_bsw_path, pcf_variable
+from bernese_workflow.station_files import blq_status
 
 from .settings import Campaign, Settings
 from .status import _pcf_text
 
 FILES = ["STA", "CRD", "ABB", "ATL", "PLD", "VEL", "CLU", "BLQ"]
+# One sentence for a BLQ header Bernese cannot read (out of column, lower case),
+# on the coverage page and in the station tools alike.
+HEADER_UNREAD = "its header is not two blanks and the code in capitals, where Bernese reads it"
 _VAR = {"STA": "V_STAINF", "BLQ": "V_BLQINF", "ATL": "V_ATLINF"}  # the rest: V_CRDINF
 _CODE = re.compile(r"^[A-Z0-9]{4}$")
 
@@ -88,10 +92,25 @@ def coverage(s: Settings, c: Campaign, year: int) -> dict:
     refdir = refdir_of(s, c, year)
     found: dict[str, dict[str, set[str]]] = {}
     files = {}
+    blq_text = ""
     for ext, p in campaign_files(s, c, year).items():
         files[ext] = {"name": p.name, "present": p.is_file()}
-        found[ext] = stations_in(ext, p.read_text(errors="replace")) if p.is_file() else {}
+        text = p.read_text(errors="replace") if p.is_file() else ""
+        found[ext] = stations_in(ext, text) if p.is_file() else {}
+        if ext == "BLQ":
+            blq_text = text
     codes = sorted(set().union(*[set(v) for v in found.values()]))
+    # Every code with a block header before the marker, however written
+    # (`  albu`, `   ALBU`, `  ALBU_ALBU`): a block that is there but unread
+    # is described as such, not as missing.
+    headed = set(found["BLQ"])
+    for line in blq_text.splitlines():
+        if line.startswith("$$ END TABLE"):  # blq_status's marker test
+            break
+        tok = line.split()
+        if line.startswith("  ") and tok and not tok[0].startswith("$$"):
+            if not re.match(r"^[-+.\d]", tok[0]):
+                headed.add(tok[0].upper().split("_")[0][:4])
     rows = []
     for code in codes:
         cells = {}
@@ -103,7 +122,27 @@ def coverage(s: Settings, c: Campaign, year: int) -> dict:
                 notes.append(
                     f"{ext}: {len(names)} names share the code ({', '.join(sorted(names))})"
                 )
-        if code in found["STA"] and not cells["BLQ"]:
+        # The BLQ cell counts a block only where Bernese reads it: the plan's
+        # rule (station_files.blq_status), name line included, so the page and
+        # `bernese-run-year --plan` agree on which stations are covered.
+        why = blq_status(blq_text, code, found["STA"].get(code, set())) if blq_text else "absent"
+        # `  LORE_LORE` is read by Bernese though stations_in does not list it.
+        cells["BLQ"] = max(cells["BLQ"], 1) if why == "ok" else 0
+        if code in found["STA"] and why == "absent" and code not in headed:
             notes.append("Not in the BLQ: ocean loading would fail (GTOCNL).")
+        elif code in found["STA"] and why == "absent":
+            notes.append(
+                f"BLQ block not read by Bernese: {HEADER_UNREAD}. Ocean loading would fail (GTOCNL)."
+            )
+        elif code in found["BLQ"] and code not in found["STA"] and why != "ok":
+            notes.append(
+                "BLQ block not read by Bernese: "
+                + (HEADER_UNREAD if why == "absent" else why)
+                + "."
+            )
+        elif code in found["STA"] and why != "ok":
+            notes.append(
+                f"BLQ block not read by Bernese: {why}. Ocean loading would fail (GTOCNL)."
+            )
         rows.append({"station": code, "cells": cells, "notes": notes})
     return {"campaign": c.name, "refdir": refdir, "files": files, "columns": FILES, "rows": rows}
