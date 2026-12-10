@@ -703,29 +703,36 @@ def test_without_a_usable_renaming_one_listed_name_passes():
     assert _renamed(["OLDN OLDN"], [20], renamings=bad) == []
 
 
-def test_two_names_from_overlapping_renamings_one_listed_warns():
-    both = [("BILI BILI", T0, "", "BILI*"), ("BILI 12363M001", T0, "", "BILI*")]
+def test_overlapping_renamings_take_the_first_row_as_gtstna_does():
+    """GTSTNA takes the first TYPE 001 row in file order that matches and
+    holds the time; a listed second name does not help."""
+    both = [("BILI 12363M001", T0, "", "BILI*"), ("BILI BILI", T0, "", "BILI*")]
     rows = [("BILI BILI", T0, OPEN), ("BILI 12363M001", T0, OPEN)]
-    findings = sf.check_station_files(
-        sta=("X.STA", sta_text(rows, renamings=both)),
-        abb=("X.ABB", abb_text(["BILI BILI"])),
-        coverage=_coverage({10: {"BILI"}}),
-        days=[10],
-        year=2025,
-    )
-    (f,) = findings
-    assert (f.kind, f.station, f.blocking) == ("missing_abb", "BILI", False)
-    assert "renames BILI to 'BILI 12363M001' on DOY 010" in f.detail
-    none_listed = sf.check_station_files(
-        sta=("X.STA", sta_text(rows, renamings=both)),
-        abb=("X.ABB", abb_text(["AGUS AGUS"])),
-        coverage=_coverage({10: {"BILI"}}),
-        days=[10],
-        year=2025,
-    )
-    assert [g.detail for g in none_listed] == [
-        "RINEX on DOY 010 but no line for 'BILI BILI' or 'BILI 12363M001'"
+
+    def check(abb):
+        return sf.check_station_files(
+            sta=("X.STA", sta_text(rows, renamings=both)),
+            abb=("X.ABB", abb_text(abb)),
+            coverage=_coverage({10: {"BILI"}}),
+            days=[10],
+            year=2025,
+        )
+
+    assert [f.detail for f in check(["BILI BILI"])] == [
+        "RINEX on DOY 010 but no line for 'BILI 12363M001'"
     ]
+    assert check(["BILI 12363M001"]) == []
+
+
+def test_a_day_no_renaming_covers_keeps_the_marker():
+    """Rows match but none holds DOY 13: GTSTNA keeps the marker, OLDN."""
+    gap = [RENAMED[0], ("OLDN 99999M001", "2025 01 15 00 00 00", "", "OLDN*")]
+    (f,) = _renamed(["OLDN OLDN", "OLDN 99999M001"], [13], renamings=gap)
+    assert f.detail == "RINEX on DOY 013 but no line for 'OLDN'"
+
+
+def test_blank_from_and_to_hold_every_day():
+    assert _renamed(["OLDN 99999M001"], [20], renamings=[("OLDN 99999M001", "", "", "OLDN*")]) == []
 
 
 @NEWLINES

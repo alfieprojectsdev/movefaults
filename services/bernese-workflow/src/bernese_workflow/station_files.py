@@ -23,8 +23,10 @@ WHAT IT REPORTS
        absent, or only a header such as `PTAG` for `PTAG 22006M005`); and
        every header whose code is in the STA under a different full name,
        unless the header is another station's name in the CRD.
-  ABB  every STA station with no abbreviation line under its full STA name,
-       from ${V_CRDINF}.ABB (see run_plan.check_station_files_for_pcf).
+  ABB  every station with RINEX in the run whose name has no abbreviation
+       line in ${V_CRDINF}.ABB (see run_plan.check_station_files_for_pcf):
+       the name TYPE 001 renames its marker to on each day, as RXOBV3 does
+       (check_abb_presence), else any of its STA names.
   RINEX  stations with RINEX on a day to be run but absent from the STA, the
        CRD or the BLQ (the BLQ check also says why: after END TABLE,
        indented one column, a name line naming another station, or
@@ -656,7 +658,7 @@ def sta_type001_rows(content: str) -> list[Renaming]:
             continue
         if not past_header or not line[:4].strip():
             continue
-        f_raw, t_raw = line[27:46], line[48:67]
+        f_raw, t_raw = line[27:46], line[48:67]  # a blank TO is open
         start, end = _sta_time(f_raw), _sta_time(t_raw)
         usable = (
             (start is not None or not f_raw.strip())
@@ -667,24 +669,26 @@ def sta_type001_rows(content: str) -> list[Renaming]:
     return rows
 
 
-def _renamed_to(code: str, day_start: dt.datetime, renamings: list[Renaming]) -> list[str] | None:
-    """The names a marker ``code`` is renamed to at ``day_start``, in file order.
+def _renamed_to(code: str, day_start: dt.datetime, renamings: list[Renaming]) -> str | None:
+    """The name RXOBV3 gives a marker ``code`` at ``day_start``, or None if
+    that cannot be told here.
 
-    RXOBV3 renames the RINEX marker through TYPE 001; the datapool is keyed by
-    the 4-character code, which is the marker for every station here, and a
-    day's RINEX starts at 00:00. None when this cannot be told: a matching
-    row's dates are unusable, or no row matches (the marker is then used as
-    it is). More than one name: overlapping rows, so not certain which.
+    As GTSTNA.f90 does it: the first TYPE 001 row in file order whose old-name
+    pattern matches the marker and whose window holds the time (inclusive)
+    gives the name; when rows match but none holds the time, the marker is
+    kept as it is (or GTSTNA stops, depending on the caller), so the name is
+    the code. The datapool is keyed by the 4-character code, which is the
+    marker for every station here, and every TYPE 001 pattern in gps3's REF54
+    is CODE* (2026-12-10). None: no row matches the code at all (a pattern
+    written for a longer marker, say), or a matching row's dates are unusable.
     """
     matching = [r for r in renamings if r.pattern and fnmatch.fnmatchcase(code, r.pattern)]
     if not matching or not all(r.usable for r in matching):
         return None
-    names = [
-        r.name
-        for r in matching
-        if (r.start is None or r.start <= day_start) and (r.end is None or r.end > day_start)
-    ]
-    return list(dict.fromkeys(names)) or None
+    for r in matching:
+        if (r.start is None or r.start <= day_start) and (r.end is None or day_start <= r.end):
+            return r.name
+    return code
 
 
 def check_abb_presence(
@@ -705,20 +709,26 @@ def check_abb_presence(
 
     Which name, day by day: with ``renamings`` (TYPE 001) and ``year``, the
     name RXOBV3 renames the station's marker to at the start of each RINEX
-    day (_renamed_to). That name needs a line, so a station renamed before or
-    during the run needs one for its new name, and a listed old name does not
-    pass it. Where TYPE 001 gives two names for a day, one listed name passes
-    and each unlisted one is a warning. Where it cannot tell (no matching row,
-    unusable dates), or without a scan, one listed STA name of the code passes.
+    day (_renamed_to, GTSTNA's rule). That name needs a line, so a station
+    renamed before or during the run needs one for its new name, and a listed
+    old name does not pass it. Where that cannot be told, or without a scan,
+    one listed STA name of the code passes.
     """
     from pogf_geodetic_suite.qc.completeness import compress_ranges
 
     renamings = list(renamings)
+    listed_cache: dict[str, bool] = {}
+
+    def listed(n: str) -> bool:
+        if n not in listed_cache:
+            listed_cache[n] = name_listed(text, n)
+        return listed_cache[n]
+
     out: list[Finding] = []
     for code in sorted(names):
         if active_days is not None and code not in active_days:
             continue
-        any_listed = any(name_listed(text, n) for n in names[code])
+        any_listed = any(listed(n) for n in names[code])
         fallback = " or ".join(f"'{n}'" for n in sorted(names[code]))
         if active_days is None or year is None:
             if not any_listed:
@@ -729,30 +739,18 @@ def check_abb_presence(
                 )
                 out.append(Finding(label, "missing_abb", code, f"{where} {fallback}", True))
             continue
-        stopped: dict[str, list[int]] = {}  # what is missing -> its days
-        unsure: dict[str, list[int]] = {}  # an unlisted alternative -> its days
+        rows = [r for r in renamings if r.pattern and fnmatch.fnmatchcase(code, r.pattern)]
+        missing: dict[str, list[int]] = {}  # what has no line -> its days
         for d in active_days[code]:
-            resolved = _renamed_to(code, _day_bounds(year, d)[0], renamings)
-            if resolved is None:
+            name = _renamed_to(code, _day_bounds(year, d)[0], rows)
+            if name is None:
                 if not any_listed:
-                    stopped.setdefault(fallback, []).append(d)
-                continue
-            listed = [n for n in resolved if name_listed(text, n)]
-            if not listed:
-                stopped.setdefault(" or ".join(f"'{n}'" for n in resolved), []).append(d)
-            for n in resolved:
-                if listed and n not in listed:
-                    unsure.setdefault(n, []).append(d)
-        if stopped:
-            parts = [f"DOY {compress_ranges(ds)} but no line for {w}" for w, ds in stopped.items()]
+                    missing.setdefault(fallback, []).append(d)
+            elif not listed(name):
+                missing.setdefault(f"'{name}'", []).append(d)
+        if missing:
+            parts = [f"DOY {compress_ranges(ds)} but no line for {w}" for w, ds in missing.items()]
             out.append(Finding(label, "missing_abb", code, "RINEX on " + "; ".join(parts), True))
-        out += [
-            Finding(label, "missing_abb", code,
-                    f"TYPE 001 also renames {code} to '{n}' on DOY {compress_ranges(ds)}, with no "
-                    "line; if RXOBV3 takes that name and ABBUPD is ERROR, it stops (warning only)",
-                    False)
-            for n, ds in sorted(unsure.items())
-        ]  # fmt: skip
     return out
 
 

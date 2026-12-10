@@ -46,8 +46,8 @@ def sta_row(name: str, start: str, end: str, receiver: str = "LEICA GR50") -> st
 
 def renaming_row(name: str, start: str, end: str, pattern: str) -> str:
     """One TYPE 001 row: name 1-16, FROM 28-46, TO 49-67, old name 70-89."""
-    row = f"{name:<16}      001  {start}  {end or ' ' * 19}  {pattern:<20}  synthetic"
-    assert row[27:46] == start and row[69:89].strip() == pattern
+    row = f"{name:<16}      001  {start or ' ' * 19}  {end or ' ' * 19}  {pattern:<20}  synthetic"
+    assert row[27:46].strip() == start and row[69:89].strip() == pattern
     return row
 
 
