@@ -60,7 +60,7 @@ _PCF_PROCESS_RE = re.compile(r"^\d{3}\s+\S+\s+(\S+)")
 _PCF_TABLE_END_RE = re.compile(r"^(PID\s+USER\b|VARIABLE\b)")
 _MAXPAR_RE = re.compile(r'^MAXPAR\s+\d+\s+"(\d+)"', re.MULTILINE)
 _PCF_STEP_RE = re.compile(r"^\d{3}\s+(\S+)\s+(\S+)")
-_ABBUPD_RE = re.compile(r'^ABBUPD\s+\d+\s+"([^"]*)"', re.MULTILINE)
+_ABBUPD_RE = re.compile(r'^\s*ABBUPD\s+\d+\s+"([^"]*)"', re.MULTILINE)
 # A selwin field with no file is written `ABBREV 0`, with no quotes.
 _ABBREV_RE = re.compile(r'^\s*ABBREV\s+(?:\d+\s+"([^"]*)"|0\b)', re.MULTILINE)
 

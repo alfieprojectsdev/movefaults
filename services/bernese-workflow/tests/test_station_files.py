@@ -660,6 +660,25 @@ def test_a_full_name_mismatch_blocks_with_the_header_as_its_reason(newline):
     assert f.detail == "RINEX on DOY 010-011 but header 'PTAG' != 'PTAG 22006M005'"
 
 
+def test_a_renamed_station_needs_a_line_for_its_current_name():
+    """A listed old name does not pass a station renamed in the STA: RXOBV3
+    looks up the name in force (DAE2's case, had it been a rename)."""
+    rows = [
+        ("OLDN OLDN", T0, "2010 01 01 00 00 00"),
+        ("OLDN 99999M001", "2010 01 01 00 00 00", OPEN),
+    ]
+    findings = sf.check_station_files(
+        sta=("X.STA", sta_text(rows)),
+        abb=("X.ABB", abb_text(["OLDN OLDN"])),
+        coverage=_coverage({10: {"OLDN"}}),
+        days=[10],
+        year=2025,
+    )
+    (f,) = findings
+    assert (f.kind, f.station, f.blocking) == ("missing_abb", "OLDN", True)
+    assert f.detail == "RINEX on DOY 010 but no line for 'OLDN 99999M001'"
+
+
 def test_a_second_sta_name_in_force_without_an_abb_line_only_warns():
     """RXOBV3 uses one of a code's names, and which one is not known from the
     datapool: one listed name passes, and an unlisted name in force on the run
