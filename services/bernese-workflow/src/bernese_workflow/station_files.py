@@ -633,13 +633,14 @@ def check_abb_presence(
     16-column name field ends there (name_listed). Reported for stations with
     RINEX in the run, or for every station without a datapool scan.
 
-    RXOBV3 looks up the station's own full name, so for a station with RINEX
-    in the run every STA name in force on those days (a TYPE 002 row covering
-    one of them, from ``rows`` and ``year``) needs a line: a code the STA gives
-    two names (BILI 12363M001 and BILI BILI) may run under either. A name with
-    no row on those days cannot be the one Bernese uses, so a retired name is
-    not required. Without the rows, or with none in force, and without a
-    datapool scan, one listed name of the code is enough, as before.
+    A code passes when one of its STA names has a line. RXOBV3 looks up one
+    full name per station, chosen through the STA's renaming from the RINEX
+    marker, and the datapool holds one file per code, so which name a run uses
+    is not known here. Requiring every name would refuse runs that solve.
+    Instead, when a code has two or more names in force on its RINEX days (a
+    TYPE 002 row with readable dates covering one of them, from ``rows`` and
+    ``year``) and some lack a line, that is a warning naming them: a code the
+    STA gives two names (BILI 12363M001 and BILI BILI) runs under one of them.
     """
     from pogf_geodetic_suite.qc.completeness import compress_ranges
 
@@ -648,29 +649,48 @@ def check_abb_presence(
     for code in sorted(names):
         if active_days is not None and code not in active_days:
             continue
-        in_force: set[str] = set()
-        if active_days is not None and year is not None:
-            bounds = [_day_bounds(year, d) for d in active_days[code]]
-            in_force = {
-                r.name
-                for r in rows
-                if r.code == code and any(_touches((r.start, r.end), lo, hi) for lo, hi in bounds)
-            }
-        if in_force:
-            missing = sorted(n for n in in_force if not name_listed(text, n))
-            if not missing:
-                continue
-            want = ", ".join(f"'{n}'" for n in missing)
-        elif any(name_listed(text, n) for n in names[code]):
+        if any(name_listed(text, n) for n in names[code]):
+            if active_days is not None and year is not None:
+                out += _abb_other_names(text, label, code, active_days[code], rows, year)
             continue
-        else:
-            want = " or ".join(f"'{n}'" for n in sorted(names[code]))
+        want = " or ".join(f"'{n}'" for n in sorted(names[code]))
         if active_days is None:
             why = f"no line for the STA name {want}"
         else:
             why = f"RINEX on DOY {compress_ranges(active_days[code])} but no line for {want}"
         out.append(Finding(label, "missing_abb", code, why, True))
     return out
+
+
+def _abb_other_names(
+    text: str, label: str, code: str, days: list[int], rows: list[StaRow], year: int
+) -> list[Finding]:
+    """A warning for a code with two or more STA names in force on ``days``
+    when some of them have no ABB line (see check_abb_presence)."""
+    from pogf_geodetic_suite.qc.completeness import compress_ranges
+
+    def readable(r: StaRow) -> bool:  # a garbled date is not read as "open"
+        return (r.start is not None or not r.from_field.strip()) and (
+            r.end is not None or not r.to_field.strip()
+        )
+
+    bounds = {d: _day_bounds(year, d) for d in days}
+    in_force: dict[str, list[int]] = {}
+    for r in rows:
+        if r.code != code or not readable(r) or (r.start and r.end and r.start > r.end):
+            continue
+        for d, (lo, hi) in bounds.items():
+            if _touches((r.start, r.end), lo, hi):
+                in_force.setdefault(r.name, []).append(d)
+    if len(in_force) < 2:
+        return []
+    missing = sorted(n for n in in_force if not name_listed(text, n))
+    return [
+        Finding(label, "missing_abb", code,
+                f"'{n}' is in force on DOY {compress_ranges(sorted(set(in_force[n])))} with no "
+                "line; RXOBV3 stops if the RINEX resolves to that name (warning only)", False)
+        for n in missing
+    ]  # fmt: skip
 
 
 def check_rinex_stations(

@@ -62,7 +62,7 @@ _MAXPAR_RE = re.compile(r'^MAXPAR\s+\d+\s+"(\d+)"', re.MULTILINE)
 _PCF_STEP_RE = re.compile(r"^\d{3}\s+(\S+)\s+(\S+)")
 _ABBUPD_RE = re.compile(r'^ABBUPD\s+\d+\s+"([^"]*)"', re.MULTILINE)
 # A selwin field with no file is written `ABBREV 0`, with no quotes.
-_ABBREV_RE = re.compile(r'^ABBREV\s+(?:\d+\s+"([^"]*)"|0)\s*$', re.MULTILINE)
+_ABBREV_RE = re.compile(r'^\s*ABBREV\s+(?:\d+\s+"([^"]*)"|0\b)', re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -340,8 +340,9 @@ def rxobv3_abbupd(opt_root: Path, pcf_text: str) -> tuple[str, str]:
     or UPDATE+, so RXOBV3 adds the line itself; "none" when the PCF has no
     RXOBV3 step or every step's ABBREV is blank (the panel makes ABBUPD active
     only with a table); "other" when a step reads another table; "unknown"
-    when a step's file or ABBUPD line cannot be read. ``where`` names the
-    option directories.
+    when a step's file or ABBUPD line cannot be read. An ABBREV line that
+    cannot be read leaves ABBUPD to decide, so an ERROR panel still blocks.
+    ``where`` names the option directories.
     """
     dirs: list[str] = []
     for line in pcf_text.splitlines():
@@ -366,14 +367,15 @@ def rxobv3_abbupd(opt_root: Path, pcf_text: str) -> tuple[str, str]:
         # A 5.2-style panel writes Windows separators (${P}\\LUZON\\STA\\...).
         path = (table.group(1) or "").strip().replace("\\", "/") if table else None
         crdinf = pcf_variable(pcf_text, "V_CRDINF")
-        same = ("$(CRDINF).ABB",) + ((f"/{crdinf}.ABB",) if crdinf else ())
-        if path is None:
-            values.append(None)  # no ABBREV line read: what RXOBV3 does is not known
-        elif path == "":
+        base = path.rsplit("/", 1)[-1].upper() if path else ""
+        same = {"$(CRDINF).ABB", f"{crdinf}.ABB".upper() if crdinf else "$(CRDINF).ABB"}
+        if path == "":
             values.append("NONE")  # no abbreviation table: ABBUPD is inactive
-        elif not path.upper().endswith(tuple(s.upper() for s in same)):
+        elif path is not None and base not in same:
             values.append("OTHER")
         else:
+            # No ABBREV line read: take ABBUPD as written, so an ERROR panel
+            # still blocks; failing open would let RXOBABBR stop the run.
             values.append(upd.group(1).strip().upper() if upd else None)
     where = ", ".join(dirs)
     if "ERROR" in values:

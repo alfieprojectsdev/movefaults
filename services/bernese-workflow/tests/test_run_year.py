@@ -923,7 +923,8 @@ def test_a_missing_abb_line_blocks_only_where_rxobv3_stops_on_it(
         # the same file named by a fixed path is still the table the plan checks
         ('ABBREV 1  "${P}/PHSUP/STA/PHSUP.ABB"\nABBUPD 1  "ERROR"\n', "ERROR"),
         ('ABBREV 1  "./DUMMY/STA/$(CRDINF).ABB"\n', "unknown"),
-        ('ABBUPD 1  "ERROR"\n', "unknown"),  # no ABBREV line read: not assumed ERROR
+        ('ABBUPD 1  "ERROR"\n', "ERROR"),  # no ABBREV line read: ERROR still blocks
+        ('ABBREV 1  "PHSUP.ABB"\nABBUPD 1  "ERROR"\n', "ERROR"),  # bare file name
         ('ABBREV 1  "${P}\\PHSUP\\STA\\PHSUP.ABB"\nABBUPD 1  "ERROR"\n', "ERROR"),
     ],
 )

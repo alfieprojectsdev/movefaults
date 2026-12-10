@@ -660,9 +660,10 @@ def test_a_full_name_mismatch_blocks_with_the_header_as_its_reason(newline):
     assert f.detail == "RINEX on DOY 010-011 but header 'PTAG' != 'PTAG 22006M005'"
 
 
-def test_every_sta_name_in_force_on_the_run_days_needs_an_abb_line():
-    """RXOBV3 looks up the full name. A code with two names in force on the run
-    days needs a line for each; a name whose rows ended before them does not."""
+def test_a_second_sta_name_in_force_without_an_abb_line_only_warns():
+    """RXOBV3 uses one of a code's names, and which one is not known from the
+    datapool: one listed name passes, and an unlisted name in force on the run
+    days is a warning. A name whose rows ended earlier is not mentioned."""
     rows = [
         ("BILI BILI", T0, OPEN),
         ("BILI 12363M001", T0, OPEN),
@@ -677,8 +678,8 @@ def test_every_sta_name_in_force_on_the_run_days_needs_an_abb_line():
         year=2025,
     )
     (f,) = findings
-    assert (f.kind, f.station, f.blocking) == ("missing_abb", "BILI", True)
-    assert f.detail == "RINEX on DOY 010 but no line for 'BILI 12363M001'"
+    assert (f.kind, f.station, f.blocking) == ("missing_abb", "BILI", False)
+    assert f.detail.startswith("'BILI 12363M001' is in force on DOY 010 with no line")
 
 
 @NEWLINES
