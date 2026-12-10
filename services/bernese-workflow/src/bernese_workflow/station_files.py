@@ -638,15 +638,17 @@ def check_abb_presence(
     16-column name field ends there (name_listed). Reported for stations with
     RINEX in the run, or for every station without a datapool scan.
 
-    Which names count: with ``rows`` and ``year``, the STA names in force on
-    the code's RINEX days (a TYPE 002 row with usable dates covering one of
-    them). A station renamed in the STA (OLDN OLDN to OLDN 99999M001) runs
-    under its current name, so a listed old name does not pass it. When two or
-    more names are in force, RXOBV3 uses one of them, chosen through the STA's
-    renaming from the RINEX marker, and the datapool holds one file per code,
-    so which one is not known here: one listed name passes, and each unlisted
-    one is a warning (BILI 12363M001 beside BILI BILI). Without the rows or a
-    datapool scan, or with no name in force, one listed name of the code passes.
+    Which names count, day by day: with ``rows`` and ``year``, the STA names in
+    force on each of the code's RINEX days (a TYPE 002 row with usable dates
+    covering it). Whatever name RXOBV3 resolves through the STA renaming must
+    have such a row, or the day fails anyway (sta_window_findings), so a day
+    none of whose names in force is listed stops RXOBV3: it blocks, so a
+    station renamed before or during the run needs a line for its new name.
+    When two or more names are in force on a day, RXOBV3 uses one of them and
+    which is not known before the run: one listed name passes the day, and
+    each unlisted one is a warning (BILI 12363M001 beside BILI BILI). A day
+    with no name in force, or no rows, a year or a scan, falls back to one
+    listed name of the code.
     """
     from pogf_geodetic_suite.qc.completeness import compress_ranges
 
@@ -655,45 +657,59 @@ def check_abb_presence(
     for code in sorted(names):
         if active_days is not None and code not in active_days:
             continue
-        in_force = (
-            _names_in_force(code, active_days[code], rows, year)
-            if active_days is not None and year is not None
-            else {}
-        )
-        candidates = sorted(in_force) or sorted(names[code])
-        listed = [n for n in candidates if name_listed(text, n)]
-        if listed:
-            out += [
-                Finding(label, "missing_abb", code,
-                        f"'{n}' is in force on DOY {compress_ranges(in_force[n])} with no line; "
-                        "with ABBUPD ERROR, RXOBV3 stops if the RINEX resolves to that name "
-                        "(warning only)", False)
-                for n in candidates
-                if n not in listed and n in in_force
-            ]  # fmt: skip
+        any_listed = any(name_listed(text, n) for n in names[code])
+        if active_days is None or year is None:
+            if not any_listed:
+                want = " or ".join(f"'{n}'" for n in sorted(names[code]))
+                where = (
+                    "no line for the STA name"
+                    if active_days is None
+                    else f"RINEX on DOY {compress_ranges(active_days[code])} but no line for"
+                )
+                out.append(Finding(label, "missing_abb", code, f"{where} {want}", True))
             continue
-        want = " or ".join(f"'{n}'" for n in candidates)
-        if active_days is None:
-            why = f"no line for the STA name {want}"
-        else:
-            why = f"RINEX on DOY {compress_ranges(active_days[code])} but no line for {want}"
-        out.append(Finding(label, "missing_abb", code, why, True))
+        by_day = _names_in_force(code, active_days[code], rows, year)
+        stopped: dict[str, list[int]] = {}  # unlisted name -> days it is the only option
+        unsure: dict[str, list[int]] = {}  # unlisted name -> days a listed name may be used
+        for d in active_days[code]:
+            here = by_day.get(d, set())
+            listed = {n for n in here if name_listed(text, n)}
+            if not here:
+                if not any_listed:  # no row that day: the code's names, as before
+                    for n in names[code]:
+                        stopped.setdefault(n, []).append(d)
+                continue
+            for n in sorted(here - listed):
+                (unsure if listed else stopped).setdefault(n, []).append(d)
+        if stopped:
+            days = sorted({d for ds in stopped.values() for d in ds})
+            want = ", ".join(f"'{n}'" for n in sorted(stopped))
+            out.append(
+                Finding(label, "missing_abb", code,
+                        f"RINEX on DOY {compress_ranges(days)} but no line for {want}", True)
+            )  # fmt: skip
+        out += [
+            Finding(label, "missing_abb", code,
+                    f"'{n}' is in force on DOY {compress_ranges(ds)} with no line; if the RINEX "
+                    "resolves to that name, RXOBV3 needs one (warning only)", False)
+            for n, ds in sorted(unsure.items())
+        ]  # fmt: skip
     return out
 
 
 def _names_in_force(
     code: str, days: list[int], rows: list[StaRow], year: int
-) -> dict[str, list[int]]:
-    """STA name -> the ``days`` a TYPE 002 row of ``code`` with usable dates covers."""
+) -> dict[int, set[str]]:
+    """Day -> the STA names of ``code`` whose TYPE 002 rows (usable dates) cover it."""
     bounds = {d: _day_bounds(year, d) for d in days}
-    out: dict[str, set[int]] = {}
+    out: dict[int, set[str]] = {}
     for r in rows:
         if r.code != code or not sta_row_dates_usable(r):
             continue
         for d, (lo, hi) in bounds.items():
             if _touches((r.start, r.end), lo, hi):
-                out.setdefault(r.name, set()).add(d)
-    return {n: sorted(ds) for n, ds in out.items()}
+                out.setdefault(d, set()).add(r.name)
+    return out
 
 
 def check_rinex_stations(
