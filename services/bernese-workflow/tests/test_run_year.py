@@ -885,7 +885,7 @@ def _rxobv3(cli_env: Path, abbupd: str | None) -> None:
     pcf.write_text(pcf.read_text().replace("VARIABLE", steps + "VARIABLE", 1))
     if abbupd is not None:
         inp = cli_env / "U" / "OPT" / "R2S_GEN" / "RXOBV3.INP"
-        inp.write_text(f'ABBUPD 1  "{abbupd}"\n')
+        inp.write_text(f'ABBREV 1  "./DUMMY/STA/$(CRDINF).ABB"\nABBUPD 1  "{abbupd}"\n')
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="fcntl locks are POSIX")
@@ -923,6 +923,8 @@ def test_a_missing_abb_line_blocks_only_where_rxobv3_stops_on_it(
         # the same file named by a fixed path is still the table the plan checks
         ('ABBREV 1  "${P}/PHSUP/STA/PHSUP.ABB"\nABBUPD 1  "ERROR"\n', "ERROR"),
         ('ABBREV 1  "./DUMMY/STA/$(CRDINF).ABB"\n', "unknown"),
+        ('ABBUPD 1  "ERROR"\n', "unknown"),  # no ABBREV line read: not assumed ERROR
+        ('ABBREV 1  "${P}\\PHSUP\\STA\\PHSUP.ABB"\nABBUPD 1  "ERROR"\n', "ERROR"),
     ],
 )
 def test_rxobv3_abbupd_reads_the_panel_as_rxobv3_does(tmp_path, inp, state) -> None:

@@ -660,6 +660,27 @@ def test_a_full_name_mismatch_blocks_with_the_header_as_its_reason(newline):
     assert f.detail == "RINEX on DOY 010-011 but header 'PTAG' != 'PTAG 22006M005'"
 
 
+def test_every_sta_name_in_force_on_the_run_days_needs_an_abb_line():
+    """RXOBV3 looks up the full name. A code with two names in force on the run
+    days needs a line for each; a name whose rows ended before them does not."""
+    rows = [
+        ("BILI BILI", T0, OPEN),
+        ("BILI 12363M001", T0, OPEN),
+        ("OLDN OLDN", T0, "2010 01 01 00 00 00"),
+        ("OLDN 99999M001", "2010 01 01 00 00 00", OPEN),
+    ]
+    findings = sf.check_station_files(
+        sta=("X.STA", sta_text(rows)),
+        abb=("X.ABB", abb_text(["BILI BILI", "OLDN 99999M001"])),
+        coverage=_coverage({10: {"BILI", "OLDN"}}),
+        days=[10],
+        year=2025,
+    )
+    (f,) = findings
+    assert (f.kind, f.station, f.blocking) == ("missing_abb", "BILI", True)
+    assert f.detail == "RINEX on DOY 010 but no line for 'BILI 12363M001'"
+
+
 @NEWLINES
 def test_a_station_with_data_and_no_abb_line_blocks(newline):
     """PHSUP 2026 DOY 230: RXOBV3 stopped with `Station not found in

@@ -622,6 +622,8 @@ def check_abb_presence(
     label: str,
     names: Mapping[str, set[str]],
     active_days: Mapping[str, list[int]] | None,
+    rows: Iterable[StaRow] = (),
+    year: int | None = None,
 ) -> list[Finding]:
     """STA stations with no abbreviation line under their full STA name. Blocking.
 
@@ -630,20 +632,43 @@ def check_abb_presence(
     test is check_ref_coverage's: a line that starts with the full name, whose
     16-column name field ends there (name_listed). Reported for stations with
     RINEX in the run, or for every station without a datapool scan.
+
+    RXOBV3 looks up the station's own full name, so for a station with RINEX
+    in the run every STA name in force on those days (a TYPE 002 row covering
+    one of them, from ``rows`` and ``year``) needs a line: a code the STA gives
+    two names (BILI 12363M001 and BILI BILI) may run under either. A name with
+    no row on those days cannot be the one Bernese uses, so a retired name is
+    not required. Without the rows, or with none in force, and without a
+    datapool scan, one listed name of the code is enough, as before.
     """
     from pogf_geodetic_suite.qc.completeness import compress_ranges
 
+    rows = list(rows)
     out: list[Finding] = []
     for code in sorted(names):
-        if any(name_listed(text, n) for n in names[code]):
+        if active_days is not None and code not in active_days:
             continue
-        want = " or ".join(f"'{n}'" for n in sorted(names[code]))
+        in_force: set[str] = set()
+        if active_days is not None and year is not None:
+            bounds = [_day_bounds(year, d) for d in active_days[code]]
+            in_force = {
+                r.name
+                for r in rows
+                if r.code == code and any(_touches((r.start, r.end), lo, hi) for lo, hi in bounds)
+            }
+        if in_force:
+            missing = sorted(n for n in in_force if not name_listed(text, n))
+            if not missing:
+                continue
+            want = ", ".join(f"'{n}'" for n in missing)
+        elif any(name_listed(text, n) for n in names[code]):
+            continue
+        else:
+            want = " or ".join(f"'{n}'" for n in sorted(names[code]))
         if active_days is None:
             why = f"no line for the STA name {want}"
-        elif code in active_days:
-            why = f"RINEX on DOY {compress_ranges(active_days[code])} but no line for {want}"
         else:
-            continue
+            why = f"RINEX on DOY {compress_ranges(active_days[code])} but no line for {want}"
         out.append(Finding(label, "missing_abb", code, why, True))
     return out
 
@@ -850,7 +875,7 @@ def check_station_files(
         ]
         out += check_atl_presence(atl[1], atl[0], names, active_days, missing)
     if abb is not None:
-        out += check_abb_presence(abb[1], abb[0], names, active_days)
+        out += check_abb_presence(abb[1], abb[0], names, active_days, rows, year)
     if coverage is not None:
         rinex = check_rinex_stations(
             coverage,

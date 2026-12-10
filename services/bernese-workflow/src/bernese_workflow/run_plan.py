@@ -363,12 +363,15 @@ def rxobv3_abbupd(opt_root: Path, pcf_text: str) -> tuple[str, str]:
             values.append(None)
             continue
         table, upd = _ABBREV_RE.search(text), _ABBUPD_RE.search(text)
-        path = (table.group(1) or "").strip() if table else None
+        # A 5.2-style panel writes Windows separators (${P}\\LUZON\\STA\\...).
+        path = (table.group(1) or "").strip().replace("\\", "/") if table else None
         crdinf = pcf_variable(pcf_text, "V_CRDINF")
         same = ("$(CRDINF).ABB",) + ((f"/{crdinf}.ABB",) if crdinf else ())
-        if path == "":
+        if path is None:
+            values.append(None)  # no ABBREV line read: what RXOBV3 does is not known
+        elif path == "":
             values.append("NONE")  # no abbreviation table: ABBUPD is inactive
-        elif path is not None and not path.upper().endswith(tuple(s.upper() for s in same)):
+        elif not path.upper().endswith(tuple(s.upper() for s in same)):
             values.append("OTHER")
         else:
             values.append(upd.group(1).strip().upper() if upd else None)
