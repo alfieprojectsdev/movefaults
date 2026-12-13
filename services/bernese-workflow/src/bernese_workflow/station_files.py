@@ -693,20 +693,30 @@ def _rxosta_overlap(a0, a1, b0, b1) -> bool:
 def _renamed_to(code: str, day_start: dt.datetime, renamings: list[Renaming]) -> str | None:
     """The name RXOBV3 gives the RINEX file of ``code`` for the day starting
     ``day_start``: "" when no TYPE 001 row renames it, None when that cannot
-    be told (a matching row with unusable dates).
+    be told (a matching row, before any that covers the day, with a date
+    that does not parse and might cover it).
 
     As RXOSTA.f90 does it with STANAM FILE_NAME (R2S_GEN's RXOBV3.INP): the
     station is the first 4 characters of the file name, the code; the first
     TYPE 001 row in file order whose window overlaps the file's data span and
     whose old-name pattern matches (WILDCD) gives the name.
     """
-    matching = [r for r in renamings if r.pattern and wildcard_match(r.pattern, code)]
-    if any(not r.usable for r in matching):
-        return None
     day_end = day_start + _LAST_EPOCH
-    for r in matching:
-        if _rxosta_overlap(day_start, day_end, r.start, r.end):
-            return r.name
+    for r in renamings:
+        if not (r.pattern and wildcard_match(r.pattern, code)):
+            continue
+        if r.usable or (r.start is not None and r.end is not None):
+            # Both dates known (FROM after TO included): RXOSTA's comparison.
+            if _rxosta_overlap(day_start, day_end, r.start, r.end):
+                return r.name
+            continue
+        # A date that does not parse: the date that does may still rule the
+        # row out; otherwise RXOSTA could stop here, and the name is unknown.
+        if r.start is not None and r.start - _TOL > day_end:
+            continue
+        if r.end is not None and r.end + _TOL < day_start:
+            continue
+        return None
     return ""
 
 
@@ -947,8 +957,13 @@ def check_station_files(
     coverage: Coverage | None = None,
     days: Iterable[int] = (),
     year: int | None = None,
+    rxosta_names: bool = True,
 ) -> list[Finding]:
     """Every finding for one campaign's files. Each file is ``(label, text)``.
+
+    ``rxosta_names`` False: the ABB check does not take each day's name from
+    TYPE 001 (the PCF's RXOBV3 names stations otherwise; run_plan.rxobv3_naming)
+    and passes any listed STA name of a code.
 
     ``crd``/``blq``/``atl``/``abb`` None: that file is not checked (a PCF with
     V_BLQINF or V_ATLINF blank does not use it). ``coverage`` None: the RINEX
@@ -989,7 +1004,12 @@ def check_station_files(
         out += check_atl_presence(atl[1], atl[0], names, active_days, missing)
     if abb is not None:
         out += check_abb_presence(
-            abb[1], abb[0], names, active_days, sta_type001_rows(sta_text), year
+            abb[1],
+            abb[0],
+            names,
+            active_days,
+            sta_type001_rows(sta_text) if rxosta_names else (),
+            year,
         )
     if coverage is not None:
         rinex = check_rinex_stations(

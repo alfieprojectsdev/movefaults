@@ -955,3 +955,42 @@ def test_an_unreadable_abb_warns_and_the_run_goes_ahead(cli_env, monkeypatch, ca
     out = capsys.readouterr().out
     assert "WARNING: PHR.ABB: -: cannot read" in out
     assert "PROBLEM" not in out
+
+
+_NAMING_OK = 'STAINFO 1  "./DUMMY/STA/$(STAINF).STA"\nSTANAM 1  "FILE_NAME"\nTSTANAM 1  "ERROR"\n'
+
+
+@pytest.mark.parametrize(
+    ("inp", "by_file_name", "stops"),
+    [
+        (_NAMING_OK, True, True),  # R2S_GEN
+        (_NAMING_OK.replace('"ERROR"', '"WARNING"'), True, False),  # LPD_APR
+        (_NAMING_OK.replace("FILE_NAME", "MARKER_DOMES"), False, True),  # CLK_GEN
+        (_NAMING_OK.replace("$(STAINF)", "$(CRDINF)"), False, True),  # V_CRDINF = PHSUP
+        (_NAMING_OK.replace('1  "./DUMMY/STA/$(STAINF).STA"', "0"), False, False),
+        (_NAMING_OK.replace('TSTANAM 1  "ERROR"\n', ""), True, True),  # unread: fail closed
+    ],
+)
+def test_rxobv3_naming_reads_stanam_stainfo_and_tstanam(tmp_path, inp, by_file_name, stops):
+    from bernese_workflow.run_plan import rxobv3_naming
+
+    (tmp_path / "R2S_GEN").mkdir()
+    (tmp_path / "R2S_GEN" / "RXOBV3.INP").write_text(inp)
+    pcf = (
+        "PID  SCRIPT    OPT_DIR\n221  RXOBV3AP  R2S_GEN   CPU=ANY\nVARIABLE\n"
+        "V_CRDINF = PHSUP;\nV_STAINF = PHNAT;\n"
+    )
+    n = rxobv3_naming(tmp_path, pcf, Path("/x/PHNAT.STA"))
+    assert (n.by_file_name, n.stops) == (by_file_name, stops)
+    none = rxobv3_naming(tmp_path, "PID  SCRIPT\nVARIABLE\n", Path("/x/PHNAT.STA"))
+    assert (none.by_file_name, none.stops) == (False, False)
+
+
+def test_a_day_no_renaming_covers_blocks_only_with_tstanam_error():
+    from bernese_workflow.run_plan import Rxobv3Naming, scope_no_rename
+    from bernese_workflow.station_files import Finding
+
+    f = Finding("X.STA", "sta_no_rename", "OLDN", "RINEX on DOY 20 but ...", True)
+    assert scope_no_rename([f], Rxobv3Naming(True, True, "")) == [f]
+    (w,) = scope_no_rename([f], Rxobv3Naming(True, False, "TSTANAM WARNING"))
+    assert not w.blocking and "(warning only: TSTANAM WARNING)" in w.detail

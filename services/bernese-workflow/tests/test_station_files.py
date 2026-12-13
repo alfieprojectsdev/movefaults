@@ -827,3 +827,28 @@ def test_an_open_row_then_a_later_single_instant_is_a_plain_overlap():
     assert _kinds(sf.check_sta(sta_text(rows), "X.STA")) == [("sta_overlap", "S01R S01R")]
     closed = [("S01R S01R", "2020 01 01 00 00 00", instant), rows[1]]
     assert _kinds(sf.check_sta(sta_text(closed), "X.STA")) == [("sta_overlap", "S01R S01R")]
+
+
+def test_an_unreadable_date_after_the_row_that_covers_the_day_does_not_matter():
+    """RXOSTA stops at the first row that covers the day, so a later row with a
+    date that does not parse cannot change the name; nor can one whose FROM,
+    which does parse, falls after the day."""
+    later = [RENAMED[0], RENAMED[1], ("OLDN 99999M002", "2030 01 01 00 00 00", "2030 99 99 00 00 00", "OLDN*")]
+    assert _kinds(_renamed(["OLDN OLDN"], [20], renamings=later)) == [("missing_abb", "OLDN")]
+    first = [("OLDN 99999M002", "2030 01 01 00 00 00", "2030 99 99 00 00 00", "OLDN*"), *RENAMED]
+    assert _kinds(_renamed(["OLDN OLDN"], [20], renamings=first)) == [("missing_abb", "OLDN")]
+    assert _renamed(["OLDN 99999M001"], [20], renamings=first) == []
+
+
+def test_without_rxostas_naming_any_listed_name_passes():
+    """A PCF whose RXOBV3 names stations otherwise (STANAM MARKER_NAME, say):
+    the name cannot be told from TYPE 001, so the check falls back."""
+    findings = sf.check_station_files(
+        sta=("X.STA", sta_text(RENAMED_ROWS, renamings=RENAMED)),
+        abb=("X.ABB", abb_text(["OLDN OLDN"])),
+        coverage=_coverage({20: {"OLDN"}}),
+        days=[20],
+        year=2025,
+        rxosta_names=False,
+    )
+    assert findings == []

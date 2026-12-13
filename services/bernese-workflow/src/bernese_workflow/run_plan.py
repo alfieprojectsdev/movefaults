@@ -65,6 +65,13 @@ _ABBUPD_RE = re.compile(r'^\s*ABBUPD\s+\d+\s+"([^"]*)"', re.MULTILINE)
 _ABBREV_RE = re.compile(r'^\s*ABBREV\s+(?:\d+\s+"([^"]*)"|0\b)', re.MULTILINE)
 
 
+def _inp_value(text: str, key: str) -> str | None:
+    """A panel keyword's value (`STANAM 1  "FILE_NAME"`); "" for an empty
+    selwin field (`STAINFO 0`); None when the keyword is not there."""
+    m = re.search(rf'^\s*{key}\s+(?:\d+\s+"([^"]*)"|0\b)', text, re.MULTILINE)
+    return None if m is None else (m.group(1) or "").strip()
+
+
 @dataclass(frozen=True)
 class Excluded:
     doy: int
@@ -210,8 +217,13 @@ def check_station_files_for_pcf(
     sta: Path,
     coverage: Coverage | None,
     days: Iterable[int],
+    rxosta_names: bool = True,
 ) -> tuple[list[Finding], list[str], list[str]]:
     """station_files' checks on the files this PCF's R2S_COP copies.
+
+    ``rxosta_names`` False: the PCF's RXOBV3 does not name stations the way
+    station_files models (rxobv3_naming), so the ABB check takes any listed
+    STA name of a code rather than the name TYPE 001 gives it on each day.
 
     Returns (findings, problems the check itself hit, source lines). CRD comes
     from V_CRDINF, which R2S_COP copies unconditionally, so a PCF without it is
@@ -270,6 +282,7 @@ def check_station_files_for_pcf(
         coverage=coverage,
         days=days,
         year=year,
+        rxosta_names=rxosta_names,
     )
     return abb_findings + findings, problems, sources
 
@@ -331,6 +344,100 @@ def addneq2_maxpar(opt_root: Path, option_dirs: Iterable[str]) -> dict[str, int 
     return out
 
 
+def _rxobv3_dirs(pcf_text: str) -> list[str]:
+    """The option directories of the PCF's RXOBV3 steps, in PCF order."""
+    dirs: list[str] = []
+    for line in pcf_text.splitlines():
+        s = line.strip()
+        if _PCF_TABLE_END_RE.match(s):
+            break
+        m = _PCF_STEP_RE.match(s)
+        # The BPE scripts are RXOBV3AP and RXOBV3_P in RNX2SNX; both run the
+        # program with the option directory's RXOBV3.INP.
+        if m and m.group(1).startswith("RXOBV3") and m.group(2) not in dirs:
+            dirs.append(m.group(2))
+    return dirs
+
+
+def _substitute(pcf_text: str, path: str) -> str:
+    """A panel path with its $(X) replaced by the PCF's V_X, as the BPE does."""
+    return re.sub(
+        r"\$\((\w+)\)",
+        lambda m: pcf_variable(pcf_text, f"V_{m.group(1)}") or m.group(0),
+        path,
+    )
+
+
+@dataclass(frozen=True)
+class Rxobv3Naming:
+    """How the PCF's RXOBV3 steps name a RINEX file's station.
+
+    ``by_file_name``: every step names it as station_files checks it, RXOSTA
+    with STANAM FILE_NAME through the TYPE 001 of the plan's STA (STAINFO
+    `$(STAINF).STA`, as in R2S_GEN). Otherwise the ABB check cannot tell the
+    name day by day and falls back to any listed STA name. ``stops``: a step
+    runs with TSTANAM ERROR, so a day no TYPE 001 row covers stops the run.
+    ``why`` says what the fallback or the scoping rests on.
+    """
+
+    by_file_name: bool
+    stops: bool
+    why: str
+
+
+def rxobv3_naming(opt_root: Path, pcf_text: str, sta: Path | None) -> Rxobv3Naming:
+    """Read STANAM, STAINFO and TSTANAM from each RXOBV3 step's RXOBV3.INP."""
+    dirs = _rxobv3_dirs(pcf_text)
+    if not dirs:
+        return Rxobv3Naming(False, False, "the PCF runs no RXOBV3 step")
+    by_file_name, stops, why = True, False, []
+    seen: list[str] = []  # the TSTANAM values read
+    for d in dirs:
+        try:
+            text = (opt_root / d / "RXOBV3.INP").read_text(errors="replace")
+        except OSError:
+            by_file_name = False
+            why.append(f"{d}/RXOBV3.INP cannot be read")
+            continue
+        stanam, info = _inp_value(text, "STANAM"), _inp_value(text, "STAINFO")
+        tstanam = (_inp_value(text, "TSTANAM") or "").upper()
+        if tstanam and tstanam not in seen:
+            seen.append(tstanam)
+        base = _substitute(pcf_text, (info or "").replace("\\", "/")).rsplit("/", 1)[-1]
+        if not info:
+            by_file_name = False  # no station information: RXOBV3 renames nothing
+            why.append(f"{d} reads no station information file")
+            continue
+        if (stanam or "").upper() != "FILE_NAME":
+            by_file_name = False
+            why.append(f"{d} names the station by {stanam or 'an unread STANAM'}")
+        if sta is None or base.upper() != sta.name.upper():
+            by_file_name = False
+            why.append(f"{d} renames through {base}, not the plan's STA")
+        if tstanam == "ERROR":
+            stops = True
+        elif not tstanam:
+            stops = True  # unread: fail closed, as an unread ABBUPD would not
+            why.append(f"{d}'s TSTANAM could not be read")
+    if not why:
+        why.append(f"RXOBV3 ({', '.join(dirs)}) runs with TSTANAM {'/'.join(seen)}")
+    elif not stops:
+        why.append(f"no RXOBV3 step ({', '.join(dirs)}) runs with TSTANAM ERROR")
+    return Rxobv3Naming(by_file_name, stops, "; ".join(why))
+
+
+def scope_no_rename(findings: list[Finding], naming: Rxobv3Naming) -> list[Finding]:
+    """sta_no_rename findings made warnings unless an RXOBV3 step stops on them."""
+    if naming.stops:
+        return findings
+    return [
+        Finding(f.file, f.kind, f.station, f"{f.detail} (warning only: {naming.why})", False)
+        if f.kind == "sta_no_rename" and f.blocking
+        else f
+        for f in findings
+    ]
+
+
 def rxobv3_abbupd(opt_root: Path, pcf_text: str) -> tuple[str, str]:
     """What RXOBV3 does with a station missing from the ABB, for this PCF.
 
@@ -344,16 +451,7 @@ def rxobv3_abbupd(opt_root: Path, pcf_text: str) -> tuple[str, str]:
     cannot be read leaves ABBUPD to decide, so an ERROR panel still blocks.
     ``where`` names the option directories.
     """
-    dirs: list[str] = []
-    for line in pcf_text.splitlines():
-        s = line.strip()
-        if _PCF_TABLE_END_RE.match(s):
-            break
-        m = _PCF_STEP_RE.match(s)
-        # The BPE scripts are RXOBV3AP and RXOBV3_P in RNX2SNX; both run the
-        # program with the option directory's RXOBV3.INP.
-        if m and m.group(1).startswith("RXOBV3") and m.group(2) not in dirs:
-            dirs.append(m.group(2))
+    dirs = _rxobv3_dirs(pcf_text)
     if not dirs:
         return "none", ""
     values: list[str | None] = []
@@ -370,11 +468,7 @@ def rxobv3_abbupd(opt_root: Path, pcf_text: str) -> tuple[str, str]:
         # $(ABBINF) and the like are the PCF's V_ variables (stock LPD_APR reads
         # $(ABBINF).ABB): substitute them before comparing the file name.
         if path:
-            path = re.sub(
-                r"\$\((\w+)\)",
-                lambda m: pcf_variable(pcf_text, f"V_{m.group(1)}") or m.group(0),
-                path,
-            )
+            path = _substitute(pcf_text, path)
         base = path.rsplit("/", 1)[-1].upper() if path else ""
         same = {"$(CRDINF).ABB", f"{crdinf}.ABB".upper() if crdinf else "$(CRDINF).ABB"}
         if path == "":
@@ -642,10 +736,14 @@ def plan_from_env(
     if sta is not None and sta.is_file():
         # Checked over the days that will run: a station missing from the CRD
         # on a day already solved costs this run nothing.
+        naming = rxobv3_naming(u / "OPT", pcf_text, sta)
         findings, check_problems, check_sources = check_station_files_for_pcf(
-            pcf_text, env, year, d / "REF54", sta, coverage, plan.todo
+            pcf_text, env, year, d / "REF54", sta, coverage, plan.todo, naming.by_file_name
         )
+        if not naming.by_file_name:
+            check_sources.append(f"ABB names: any listed STA name passes ({naming.why})")
         findings = scope_missing_abb(findings, rxobv3_abbupd(u / "OPT", pcf_text))
+        findings = scope_no_rename(findings, naming)
         plan.problems += check_problems
         sources += check_sources
         plan.problems += [str(f) for f in findings if f.blocking]
