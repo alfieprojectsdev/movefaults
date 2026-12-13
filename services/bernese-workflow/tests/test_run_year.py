@@ -1004,6 +1004,12 @@ def test_rxobv3_naming_takes_each_step_on_its_own(tmp_path):
     )
     n = rxobv3_naming(tmp_path, pcf, Path("/x/PHNAT.STA"))
     assert (n.by_file_name, n.stops, n.keep_code, n.bare_code) == (True, True, False, True)
+    # That step adds a missing line itself (ABBUPD UPDATE): no bare-code line needed.
+    (tmp_path / "OTHER" / "RXOBV3.INP").write_text(
+        'STAINFO 0\nSTANAM 1  "FILE_NAME"\nABBREV 1  "./DUMMY/STA/$(CRDINF).ABB"\n'
+        'ABBUPD 1  "UPDATE"\n'
+    )
+    assert not rxobv3_naming(tmp_path, pcf, Path("/x/PHNAT.STA")).bare_code
 
 
 def test_a_day_no_renaming_covers_blocks_only_with_tstanam_error():

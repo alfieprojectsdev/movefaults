@@ -413,11 +413,13 @@ def rxobv3_naming(opt_root: Path, pcf_text: str, sta: Path | None) -> Rxobv3Nami
             continue
         stanam = (_inp_value(text, "STANAM") or "").upper()
         info = _inp_value(text, "STAINFO")
+        # Only a step that stops on a missing ABB line makes the code need one.
+        abb_stops = _step_abbupd(text, pcf_text) in ("ERROR", None)
         if stanam != "FILE_NAME":
             why.append(f"{d} names the station by {stanam or 'an unread STANAM'}")
             continue
         if not info:
-            bare_code = True  # RXOB3I sets TSTANAM 0 and nothing renames
+            bare_code = bare_code or abb_stops  # RXOB3I sets TSTANAM 0; nothing renames
             why.append(f"{d} reads no station information file and keeps the code")
             continue
         base = _substitute(pcf_text, info.replace("\\", "/")).rsplit("/", 1)[-1]
@@ -433,7 +435,7 @@ def rxobv3_naming(opt_root: Path, pcf_text: str, sta: Path | None) -> Rxobv3Nami
         if tstanam and tstanam not in seen:
             seen.append(tstanam)
         if tstanam in ("WARNING", "NO_CHECK"):
-            keep_code = True
+            keep_code = keep_code or abb_stops
         elif tstanam != "SKIP":
             stops = True  # ERROR, or unread: fail closed
             if tstanam != "ERROR":
@@ -453,6 +455,28 @@ def scope_no_rename(findings: list[Finding], naming: Rxobv3Naming) -> list[Findi
         else f
         for f in findings
     ]
+
+
+def _step_abbupd(text: str, pcf_text: str) -> str | None:
+    """One RXOBV3.INP's ABBUPD as it applies to ${V_CRDINF}.ABB: ERROR, UPDATE,
+    UPDATE+, NONE (no table), OTHER (another table), or None (unread)."""
+    table, upd = _ABBREV_RE.search(text), _ABBUPD_RE.search(text)
+    # A 5.2-style panel writes Windows separators (${P}\\LUZON\\STA\\...).
+    path = (table.group(1) or "").strip().replace("\\", "/") if table else None
+    crdinf = pcf_variable(pcf_text, "V_CRDINF")
+    # $(ABBINF) and the like are the PCF's V_ variables (stock LPD_APR reads
+    # $(ABBINF).ABB): substitute them before comparing the file name.
+    if path:
+        path = _substitute(pcf_text, path)
+    base = path.rsplit("/", 1)[-1].upper() if path else ""
+    same = {"$(CRDINF).ABB", f"{crdinf}.ABB".upper() if crdinf else "$(CRDINF).ABB"}
+    if path == "":
+        return "NONE"  # no abbreviation table: ABBUPD is inactive
+    if path is not None and base not in same:
+        return "OTHER"
+    # No ABBREV line read: take ABBUPD as written, so an ERROR panel still
+    # blocks; failing open would let RXOBABBR stop the run.
+    return upd.group(1).strip().upper() if upd else None
 
 
 def rxobv3_abbupd(opt_root: Path, pcf_text: str) -> tuple[str, str]:
@@ -478,24 +502,7 @@ def rxobv3_abbupd(opt_root: Path, pcf_text: str) -> tuple[str, str]:
         except OSError:
             values.append(None)
             continue
-        table, upd = _ABBREV_RE.search(text), _ABBUPD_RE.search(text)
-        # A 5.2-style panel writes Windows separators (${P}\\LUZON\\STA\\...).
-        path = (table.group(1) or "").strip().replace("\\", "/") if table else None
-        crdinf = pcf_variable(pcf_text, "V_CRDINF")
-        # $(ABBINF) and the like are the PCF's V_ variables (stock LPD_APR reads
-        # $(ABBINF).ABB): substitute them before comparing the file name.
-        if path:
-            path = _substitute(pcf_text, path)
-        base = path.rsplit("/", 1)[-1].upper() if path else ""
-        same = {"$(CRDINF).ABB", f"{crdinf}.ABB".upper() if crdinf else "$(CRDINF).ABB"}
-        if path == "":
-            values.append("NONE")  # no abbreviation table: ABBUPD is inactive
-        elif path is not None and base not in same:
-            values.append("OTHER")
-        else:
-            # No ABBREV line read: take ABBUPD as written, so an ERROR panel
-            # still blocks; failing open would let RXOBABBR stop the run.
-            values.append(upd.group(1).strip().upper() if upd else None)
+        values.append(_step_abbupd(text, pcf_text))
     where = ", ".join(dirs)
     if "ERROR" in values:
         return "ERROR", where
