@@ -164,6 +164,13 @@ def _block_problems(b: dict) -> tuple[list[str], str]:
         )
     if not (lines[0].startswith("  ") and lines[0][2:3] != " "):
         problems.append("the header is not in column 3, where Bernese reads the code")
+    # Bernese reads four characters; the station files check (and so the plan)
+    # takes a header as a code only when a blank, `_` or the line's end follows.
+    if len(header.split("_")[0]) != 4:
+        problems.append(
+            f"the header '{header}' is not a four-character code: Bernese reads "
+            f"'{header[:4]}' and the station check does not count it"
+        )
     # Against the code in capitals (b["code"] is the header upper-cased): the
     # key line must read as the fixed header will, so a lower-case header over
     # a lower-case key line is two problems, not one.
