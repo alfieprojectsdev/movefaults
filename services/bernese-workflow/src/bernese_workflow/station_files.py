@@ -698,8 +698,7 @@ def _renamed_to(code: str, day_start: dt.datetime, renamings: list[Renaming]) ->
     """The name RXOBV3 gives the RINEX file of ``code`` for the day starting
     ``day_start``: "" when no TYPE 001 row renames it, None when that cannot
     be told (a matching row, before any that covers the day, with a date
-    that does not parse and might cover it, or a matching row that starts or
-    ends inside the day, where the file's own span decides).
+    that does not parse and might cover it).
 
     As RXOSTA.f90 does it with STANAM FILE_NAME (R2S_GEN's RXOBV3.INP): the
     station is the first 4 characters of the file name, the code; the first
@@ -708,14 +707,9 @@ def _renamed_to(code: str, day_start: dt.datetime, renamings: list[Renaming]) ->
     """
     day_end = day_start + _LAST_EPOCH
     matching = [r for r in renamings if r.pattern and wildcard_match(r.pattern, code)]
-    # RXOSTA compares the file's own first and last epochs. A matching row
-    # that starts or ends inside the day can give a file that starts late or
-    # ends early another name than the full day's, so that day is unknown.
-    for r in matching:
-        if (r.start and day_start < r.start < day_start + dt.timedelta(days=1)) or (
-            r.end and day_start <= r.end < day_end
-        ):
-            return None
+    # RXOSTA compares the file's own first and last epochs; a whole day is
+    # assumed here (a file starting late or ending early on a rename day may
+    # take another row: a known limit, docs/SETTLED.md).
     for r in matching:
         if r.usable or (r.start is not None and r.end is not None):
             # Both dates known (FROM after TO included): RXOSTA's comparison.

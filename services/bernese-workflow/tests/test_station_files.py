@@ -929,13 +929,13 @@ def test_a_step_with_no_station_information_needs_the_bare_code():
     assert check(["OLDN 99999M001", "OLDN"]) == []
 
 
-def test_a_rename_inside_the_day_leaves_that_day_to_the_files_span():
-    """RXOSTA compares the file's own first and last epochs: with a rename at
-    06:00 a file starting at 08:00 takes the new name, a full day the old
-    one, so the day is not told and one listed name passes."""
-    at_six = [
-        ("OLDN OLDN", T0, "2025 01 20 05 59 59", "OLDN*"),
-        ("OLDN 99999M001", "2025 01 20 06 00 00", "", "OLDN*"),
+
+def test_a_row_closing_at_23_59_00_still_names_its_last_day():
+    """LUZON.STA closes rows at 23:59:00: the old name holds through that day
+    and the new one is needed from the next."""
+    switch = [
+        ("OLDN OLDN", T0, "2025 01 19 23 59 00", "OLDN*"),
+        ("OLDN 99999M001", "2025 01 20 00 00 00", "", "OLDN*"),
     ]
-    assert _renamed(["OLDN OLDN"], [20], renamings=at_six) == []
-    assert _kinds(_renamed(["OLDN OLDN"], [21], renamings=at_six)) == [("missing_abb", "OLDN")]
+    (f,) = _renamed(["OLDN OLDN"], [19, 20], renamings=switch)
+    assert f.kind == "missing_abb" and "DOY 020 but no line for 'OLDN 99999M001'" in f.detail

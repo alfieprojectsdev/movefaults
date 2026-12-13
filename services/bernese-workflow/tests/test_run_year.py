@@ -957,7 +957,10 @@ def test_an_unreadable_abb_warns_and_the_run_goes_ahead(cli_env, monkeypatch, ca
     assert "PROBLEM" not in out
 
 
-_NAMING_OK = 'STAINFO 1  "./DUMMY/STA/$(STAINF).STA"\nSTANAM 1  "FILE_NAME"\nTSTANAM 1  "ERROR"\n'
+_NAMING_OK = (
+    'STAINFO 1  "./DUMMY/STA/$(STAINF).STA"\nSTANAM 1  "FILE_NAME"\nTSTANAM 1  "ERROR"\n'
+    'STAFLG 1  "0"\n'
+)
 
 
 @pytest.mark.parametrize(
@@ -967,12 +970,16 @@ _NAMING_OK = 'STAINFO 1  "./DUMMY/STA/$(STAINF).STA"\nSTANAM 1  "FILE_NAME"\nTST
         (_NAMING_OK, (True, True, False, False)),  # R2S_GEN
         (_NAMING_OK.replace('"ERROR"', '"WARNING"'), (True, False, True, False)),  # LPD_APR
         (_NAMING_OK.replace('"ERROR"', '"SKIP"'), (True, False, False, False)),  # file dropped
-        (_NAMING_OK.replace("FILE_NAME", "MARKER_DOMES"), (False, False, False, False)),  # CLK_GEN
-        (_NAMING_OK.replace("$(STAINF)", "$(CRDINF)"), (False, False, False, False)),
+        # not modelled, but its TSTANAM ERROR still stops the run
+        (_NAMING_OK.replace("FILE_NAME", "MARKER_DOMES"), (False, True, False, False)),  # CLK_GEN
+        (_NAMING_OK.replace("$(STAINF)", "$(CRDINF)"), (False, True, False, False)),
         (_NAMING_OK.replace('1  "./DUMMY/STA/$(STAINF).STA"', "0"), (False, False, False, True)),
         (_NAMING_OK.replace('TSTANAM 1  "ERROR"\n', ""), (True, True, False, False)),  # unread
-        (_NAMING_OK + 'STAFLG 1  "1"\nFLG001 1  "001"\n', (False, False, False, False)),
-        (_NAMING_OK + 'STAFLG 1  "1"\nFLG001 1  "999"\n', (True, True, False, False)),
+        (_NAMING_OK.replace('STAFLG 1  "0"', 'STAFLG 1  "1"\nFLG001 1  "001"'), (False, True, False, False)),
+        (_NAMING_OK.replace('STAFLG 1  "0"', 'STAFLG 1  "1"\nFLG001 1  "999"'), (True, True, False, False)),
+        # a line that cannot be read: not modelled, and fail closed
+        (_NAMING_OK.replace('STAINFO 1  "./DUMMY/STA/$(STAINF).STA"\n', ""), (False, True, False, False)),
+        (_NAMING_OK.replace('STAFLG 1  "0"\n', ""), (False, True, False, False)),
     ],
 )
 def test_rxobv3_naming_reads_stanam_stainfo_and_tstanam(tmp_path, inp, expected):
@@ -995,7 +1002,10 @@ def test_rxobv3_naming_takes_each_step_on_its_own(tmp_path):
     day-by-day names R2S_GEN needs; it adds the bare code."""
     from bernese_workflow.run_plan import rxobv3_naming
 
-    for d, inp in (("R2S_GEN", _NAMING_OK), ("OTHER", 'STAINFO 0\nSTANAM 1  "FILE_NAME"\n')):
+    for d, inp in (
+        ("R2S_GEN", _NAMING_OK),
+        ("OTHER", 'STAINFO 0\nSTANAM 1  "FILE_NAME"\nSTAFLG 1  "0"\n'),
+    ):
         (tmp_path / d).mkdir()
         (tmp_path / d / "RXOBV3.INP").write_text(inp)
     pcf = (
@@ -1006,7 +1016,7 @@ def test_rxobv3_naming_takes_each_step_on_its_own(tmp_path):
     assert (n.by_file_name, n.stops, n.keep_code, n.bare_code) == (True, True, False, True)
     # That step adds a missing line itself (ABBUPD UPDATE): no bare-code line needed.
     (tmp_path / "OTHER" / "RXOBV3.INP").write_text(
-        'STAINFO 0\nSTANAM 1  "FILE_NAME"\nABBREV 1  "./DUMMY/STA/$(CRDINF).ABB"\n'
+        'STAINFO 0\nSTANAM 1  "FILE_NAME"\nSTAFLG 1  "0"\nABBREV 1  "./DUMMY/STA/$(CRDINF).ABB"\n'
         'ABBUPD 1  "UPDATE"\n'
     )
     assert not rxobv3_naming(tmp_path, pcf, Path("/x/PHNAT.STA")).bare_code
@@ -1020,3 +1030,18 @@ def test_a_day_no_renaming_covers_blocks_only_with_tstanam_error():
     assert scope_no_rename([f], Rxobv3Naming(True, True, "")) == [f]
     (w,) = scope_no_rename([f], Rxobv3Naming(True, False, "TSTANAM WARNING"))
     assert not w.blocking and "(warning only: TSTANAM WARNING)" in w.detail
+
+
+def test_an_unreadable_second_step_keeps_a_gap_blocking(tmp_path):
+    """R2S_GEN with SKIP would only warn; a second step whose panel cannot be
+    read may stop on the same day, so the plan fails closed."""
+    from bernese_workflow.run_plan import rxobv3_naming
+
+    (tmp_path / "R2S_GEN").mkdir()
+    (tmp_path / "R2S_GEN" / "RXOBV3.INP").write_text(_NAMING_OK.replace('"ERROR"', '"SKIP"'))
+    pcf = (
+        "PID  SCRIPT    OPT_DIR\n221  RXOBV3AP  R2S_GEN   CPU=ANY\n"
+        "300  RXOBV3_P  GONE      CPU=ANY\nVARIABLE\nV_STAINF = PHNAT;\n"
+    )
+    n = rxobv3_naming(tmp_path, pcf, Path("/x/PHNAT.STA"))
+    assert (n.by_file_name, n.stops) == (True, True)

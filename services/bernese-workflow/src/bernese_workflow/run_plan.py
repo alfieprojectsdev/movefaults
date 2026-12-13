@@ -409,37 +409,48 @@ def rxobv3_naming(opt_root: Path, pcf_text: str, sta: Path | None) -> Rxobv3Nami
         try:
             text = (opt_root / d / "RXOBV3.INP").read_text(errors="replace")
         except OSError:
+            stops = True  # unread: fail closed
             why.append(f"{d}/RXOBV3.INP cannot be read")
             continue
+        tstanam = (_inp_value(text, "TSTANAM") or "").upper()
+        # A step not modelled below still stops on a day it finds no name
+        # for, so its TSTANAM counts (unread: fail closed).
+        step_stops = tstanam not in ("SKIP", "WARNING", "NO_CHECK")
         stanam = (_inp_value(text, "STANAM") or "").upper()
         info = _inp_value(text, "STAINFO")
+        staflg = _inp_value(text, "STAFLG")
         # Only a step that stops on a missing ABB line makes the code need one.
         abb_stops = _step_abbupd(text, pcf_text) in ("ERROR", None)
         if stanam != "FILE_NAME":
+            stops = stops or step_stops
             why.append(f"{d} names the station by {stanam or 'an unread STANAM'}")
             continue
-        if not info:
+        if info is None or staflg is None:
+            stops = True
+            why.append(f"{d}'s {'STAINFO' if info is None else 'STAFLG'} could not be read")
+            continue
+        if info == "":
             bare_code = bare_code or abb_stops  # RXOB3I sets TSTANAM 0; nothing renames
             why.append(f"{d} reads no station information file and keeps the code")
             continue
         base = _substitute(pcf_text, info.replace("\\", "/")).rsplit("/", 1)[-1]
         if sta is None or base.upper() != sta.name.upper():
+            stops = stops or step_stops
             why.append(f"{d} renames through {base}, not the plan's STA")
             continue
         flags = (_inp_value(text, "FLG001") or "999").replace(",", " ").split()
-        if (_inp_value(text, "STAFLG") or "0") not in ("0", "") and "999" not in flags:
+        if staflg not in ("0", "") and "999" not in flags:
+            stops = stops or step_stops
             why.append(f"{d} reads only TYPE 001 rows flagged {' '.join(flags)}")
             continue
         modelled = True
-        tstanam = (_inp_value(text, "TSTANAM") or "").upper()
         if tstanam and tstanam not in seen:
             seen.append(tstanam)
         if tstanam in ("WARNING", "NO_CHECK"):
             keep_code = keep_code or abb_stops
-        elif tstanam != "SKIP":
-            stops = True  # ERROR, or unread: fail closed
-            if tstanam != "ERROR":
-                why.append(f"{d}'s TSTANAM could not be read")
+        elif step_stops and tstanam != "ERROR":
+            why.append(f"{d}'s TSTANAM could not be read")
+        stops = stops or step_stops
     if modelled:
         why.append(f"RXOBV3 runs with TSTANAM {'/'.join(seen) or 'unread'}")
     return Rxobv3Naming(modelled, stops, "; ".join(why), keep_code, bare_code)
@@ -776,9 +787,10 @@ def plan_from_env(
         if not naming.by_file_name:
             check_sources.append(f"ABB names: any listed STA name passes ({naming.why})")
         elif not _sta_has_type001(sta):
-            plan.warnings.append(
-                f"{sta.name} has no TYPE 001 section: Bernese stops reading it ('missed "
-                "TYPE 001'), and the ABB check takes any listed STA name"
+            # D_STACRX's readcruxExit ends the program (exitrc 2).
+            plan.problems.append(
+                f"{sta.name} has no TYPE 001 section: RXOBV3 reads it and Bernese stops "
+                "with 'missed TYPE 001'"
             )
         findings = scope_missing_abb(findings, rxobv3_abbupd(u / "OPT", pcf_text))
         findings = scope_no_rename(findings, naming)
