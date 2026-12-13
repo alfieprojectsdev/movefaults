@@ -270,7 +270,7 @@ export type AmbiguityTotal = {
 /** Station files, the read-only helpers (bsw_console/station_tools.py). */
 export type OnsalaRequest = {
   campaign: string; sta: string; crd: string; crd_datum: string | null; crd_epoch: string | null; blq: string
-  lines: string[]; no_coordinates: string[]; two_names: string[]
+  lines: string[]; no_coordinates: string[]; two_names: string[]; not_read: string[]
   settings: Record<string, string | null>; form: string
 }
 export type BlqCheck = {

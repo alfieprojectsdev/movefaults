@@ -4653,7 +4653,7 @@
     },
     "notes": [
      "CRD: 2 names share the code (BILI 12363M001, BILI BILI)",
-     "Not in the BLQ: ocean loading would fail (GTOCNL)."
+     "BLQ block not read by Bernese: after END TABLE. Ocean loading would fail (GTOCNL)."
     ]
    }
   ]
@@ -4671,6 +4671,9 @@
   "no_coordinates": [],
   "two_names": [
    "BILI: BILI 12363M001, BILI BILI"
+  ],
+  "not_read": [
+   "BILI: after END TABLE"
   ],
   "settings": {
    "ocean tide model": null,
