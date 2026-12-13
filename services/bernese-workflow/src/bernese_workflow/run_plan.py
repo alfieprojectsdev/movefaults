@@ -218,6 +218,7 @@ def check_station_files_for_pcf(
     coverage: Coverage | None,
     days: Iterable[int],
     rxosta_names: bool = True,
+    tstanam_stops: bool = True,
 ) -> tuple[list[Finding], list[str], list[str]]:
     """station_files' checks on the files this PCF's R2S_COP copies.
 
@@ -283,6 +284,7 @@ def check_station_files_for_pcf(
         days=days,
         year=year,
         rxosta_names=rxosta_names,
+        tstanam_stops=tstanam_stops,
     )
     return abb_findings + findings, problems, sources
 
@@ -414,6 +416,10 @@ def rxobv3_naming(opt_root: Path, pcf_text: str, sta: Path | None) -> Rxobv3Nami
         if sta is None or base.upper() != sta.name.upper():
             by_file_name = False
             why.append(f"{d} renames through {base}, not the plan's STA")
+        flags = (_inp_value(text, "FLG001") or "999").replace(",", " ").split()
+        if (_inp_value(text, "STAFLG") or "0") not in ("0", "") and "999" not in flags:
+            by_file_name = False  # RXOSTA sees only the TYPE 001 rows with these flags
+            why.append(f"{d} reads only TYPE 001 rows flagged {' '.join(flags)}")
         if tstanam == "ERROR":
             stops = True
         elif not tstanam:
@@ -738,8 +744,9 @@ def plan_from_env(
         # on a day already solved costs this run nothing.
         naming = rxobv3_naming(u / "OPT", pcf_text, sta)
         findings, check_problems, check_sources = check_station_files_for_pcf(
-            pcf_text, env, year, d / "REF54", sta, coverage, plan.todo, naming.by_file_name
-        )
+            pcf_text, env, year, d / "REF54", sta, coverage, plan.todo,
+            naming.by_file_name, naming.stops,
+        )  # fmt: skip
         if not naming.by_file_name:
             check_sources.append(f"ABB names: any listed STA name passes ({naming.why})")
         findings = scope_missing_abb(findings, rxobv3_abbupd(u / "OPT", pcf_text))

@@ -969,6 +969,8 @@ _NAMING_OK = 'STAINFO 1  "./DUMMY/STA/$(STAINF).STA"\nSTANAM 1  "FILE_NAME"\nTST
         (_NAMING_OK.replace("$(STAINF)", "$(CRDINF)"), False, True),  # V_CRDINF = PHSUP
         (_NAMING_OK.replace('1  "./DUMMY/STA/$(STAINF).STA"', "0"), False, False),
         (_NAMING_OK.replace('TSTANAM 1  "ERROR"\n', ""), True, True),  # unread: fail closed
+        (_NAMING_OK + 'STAFLG 1  "1"\nFLG001 1  "001"\n', False, True),  # flag filter
+        (_NAMING_OK + 'STAFLG 1  "1"\nFLG001 1  "999"\n', True, True),  # 999: every flag
     ],
 )
 def test_rxobv3_naming_reads_stanam_stainfo_and_tstanam(tmp_path, inp, by_file_name, stops):

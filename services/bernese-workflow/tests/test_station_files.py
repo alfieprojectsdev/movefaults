@@ -852,3 +852,50 @@ def test_without_rxostas_naming_any_listed_name_passes():
         rxosta_names=False,
     )
     assert findings == []
+
+
+def test_an_empty_type001_section_leaves_every_day_unrenamed():
+    """RXOSTA with no TYPE 001 rows finds no name for any file and, with
+    TSTANAM ERROR, stops on the first: not the fallback of a STA with no
+    section at all."""
+    findings = sf.check_station_files(
+        sta=("X.STA", sta_text(RENAMED_ROWS, type001_rows=True)),
+        abb=("X.ABB", abb_text(["OLDN OLDN"])),
+        coverage=_coverage({20: {"OLDN"}}),
+        days=[20],
+        year=2025,
+    )
+    assert _kinds(findings) == [("sta_no_rename", "OLDN")]
+
+
+def test_a_day_no_renaming_covers_is_reported_without_an_abb():
+    """RXOSTA's stop does not depend on the ABB, so neither does the finding."""
+    gap = [RENAMED[0], ("OLDN 99999M001", "2025 01 15 00 00 00", "", "OLDN*")]
+    (f,) = sf.check_station_files(
+        sta=("X.STA", sta_text(RENAMED_ROWS, renamings=gap)),
+        coverage=_coverage({13: {"OLDN"}}),
+        days=[13],
+        year=2025,
+    )
+    assert (f.file, f.kind, f.blocking) == ("X.STA", "sta_no_rename", True)
+
+
+def test_without_tstanam_error_an_unrenamed_day_needs_the_bare_code():
+    """TSTANAM WARNING: RXOSTA warns and keeps the file's 4-character code,
+    which RXOBABBR then looks up in the ABB."""
+    gap = [RENAMED[0], ("OLDN 99999M001", "2025 01 15 00 00 00", "", "OLDN*")]
+
+    def check(abb):
+        return sf.check_station_files(
+            sta=("X.STA", sta_text(RENAMED_ROWS, renamings=gap)),
+            abb=("X.ABB", abb_text(abb)),
+            coverage=_coverage({13: {"OLDN"}}),
+            days=[13],
+            year=2025,
+            tstanam_stops=False,
+        )
+
+    missing, gap_f = sorted(check(["OLDN OLDN"]), key=lambda f: f.kind)
+    assert missing.kind == "missing_abb" and "no line for 'OLDN'" in missing.detail
+    assert gap_f.kind == "sta_no_rename" and gap_f.detail.endswith("keeps the name OLDN")
+    assert _kinds(check(["OLDN OLDN", "OLDN"])) == [("sta_no_rename", "OLDN")]

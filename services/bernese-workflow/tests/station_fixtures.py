@@ -51,11 +51,14 @@ def renaming_row(name: str, start: str, end: str, pattern: str) -> str:
     return row
 
 
-def sta_text(rows: list[tuple], newline: str = "\n", renamings: list[tuple] = ()) -> str:
+def sta_text(
+    rows: list[tuple], newline: str = "\n", renamings: list[tuple] = (), type001_rows: bool = False
+) -> str:
     """A .STA file holding ``rows``, each (name, from, to[, receiver]), and a
-    TYPE 001 section when ``renamings`` (name, from, to, pattern) are given."""
+    TYPE 001 section when ``renamings`` (name, from, to, pattern) are given,
+    or an empty one with ``type001_rows``."""
     type001 = []
-    if renamings:
+    if renamings or type001_rows:
         type001 = [
             "TYPE 001: RENAMING OF STATIONS",
             "------------------------------",
