@@ -61,7 +61,7 @@ bernese-worker = "bernese_workflow.run_worker:main"
 bernese-notify = "bernese_workflow.notify:main"
 # Nightly: fetches new CODE products, and reports CONFIG and REF files that differ from AIUB's.
 bernese-update-products = "bernese_workflow.product_update:main"
-# STA overlaps, BLQ after END TABLE, ATL names, stations missing from STA/CRD/BLQ.
+# STA overlaps, BLQ name lines, ATL names, stations missing from STA/CRD/BLQ.
 bernese-check-stations = "bernese_workflow.station_files:main"
 # Advisory, read-only: .STA equipment against field-ops records (exits 0 on disagreement).
 bernese-check-equipment = "bernese_workflow.equipment_check:main"

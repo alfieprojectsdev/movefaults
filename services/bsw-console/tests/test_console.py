@@ -327,9 +327,9 @@ def test_station_coverage_flags_two_names_and_the_blq_gap(bsw):
     cov = stations.coverage(bsw, bsw.campaigns[0], YEAR)
     rows = {r["station"]: r for r in cov["rows"]}
     assert rows["BILI"]["cells"]["CRD"] == 2
-    # BILI is after $$ END TABLE in the BLQ, where the BPE never reads it.
+    # BILI's block in the BLQ is ALBU's copied, its name line still ALBU's.
     assert rows["BILI"]["cells"]["BLQ"] == 0
-    assert any("GTOCNL" in n for n in rows["BILI"]["notes"])
+    assert any("names 'ALBU'" in n and "GTOCNL" in n for n in rows["BILI"]["notes"])
     assert rows["ALBU"]["cells"]["BLQ"] == 1
 
 

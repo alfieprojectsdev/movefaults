@@ -602,25 +602,24 @@ def test_an_overlap_in_the_sta_refuses_the_run(cli_env, monkeypatch, capsys) -> 
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="fcntl locks are POSIX")
-def test_a_blq_block_after_end_table_refuses_the_run(cli_env, monkeypatch, capsys) -> None:
+def test_a_blq_block_after_end_table_does_not_refuse_the_run(cli_env, monkeypatch, capsys) -> None:
+    """GTOCNL reads past `$$ END TABLE` (PHSUP 2026 DOY 230, 2026-12-10), so
+    CCCC's block below the marker is read and the run goes ahead."""
     import bernese_workflow.run_year as ry
 
     data = "  .01857 .00725 .00385 .00179 .00805 .00787 .00267 .00170 .00125 .00058 .00057\r\n"
-    block = "  {0}               {0}\r\n" + data * 6
+    block = "  {0}               {0}\r\n$$\r\n$$\r\n$$ {0},  RADI TANG\r\n" + data * 6
     _ref(cli_env, "PHR.BLQ").write_bytes(
         ("$$ header\r\n" + block.format("AAAA") + block.format("BBBB")
          + "$$ END TABLE\r\n" + block.format("CCCC")).encode("ascii")
     )  # fmt: skip
     _set_pcf(cli_env, "V_BLQINF", "PHR")
     seen = _capture_run_year(monkeypatch)
-    assert ry.main(ARGS) == 2
-    assert seen == {}
+    assert ry.main(ARGS) == 0
+    assert seen["plan"].todo == [152, 153]
     out = capsys.readouterr().out
     assert f"BLQ:      {_ref(cli_env, 'PHR.BLQ')}" in out
-    assert "PROBLEM: PHR.BLQ: CCCC: line 17: block is after $$ END TABLE" in out
-    # The same station also has RINEX on the days to run, so it is reported as
-    # missing too, with the reason rather than a bare "absent".
-    assert "PROBLEM: PHR.BLQ: CCCC: RINEX on DOY 152-153 but after END TABLE" in out
+    assert "PHR.BLQ: CCCC" not in out
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="fcntl locks are POSIX")

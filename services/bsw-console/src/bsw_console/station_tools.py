@@ -21,9 +21,10 @@ from __future__ import annotations
 
 import math
 import re
+from collections import Counter
 
 import pymap3d
-from bernese_workflow.station_files import blq_status
+from bernese_workflow.station_files import blq_read_line, blq_status
 
 from .settings import Campaign, Settings
 from .stations import HEADER_UNREAD, campaign_files, plan_sta_names, stations_in
@@ -110,8 +111,11 @@ def _name_line(line: str) -> str | None:
 
 
 def blq_blocks(text: str) -> list[dict]:
-    """Each station block in a BLQ text, in order: its code, its lines, and
-    whether it came after ``$$ END TABLE`` (where Bernese never reads)."""
+    """Each station block in a BLQ text, in order: its code and its lines.
+
+    Bernese reads blocks on both sides of ``$$ END TABLE`` (GTOCNL reads the
+    file to its end), so the marker only ends the block before it: text after
+    it (an email signature, say) belongs to no block until a block starts."""
     out: list[dict] = []
     after_end = False
     for line in text.splitlines():
@@ -120,10 +124,9 @@ def blq_blocks(text: str) -> list[dict]:
             continue
         code = _name_line(line)
         if code:
-            out.append({"code": code, "lines": [line], "after_end": after_end})
-        elif out and (out[-1]["after_end"] or not after_end):
-            # Text after END TABLE (an email signature, say) belongs to no block,
-            # unless a block itself started there.
+            out.append({"code": code, "lines": [line]})
+            after_end = False
+        elif out and not after_end:
             out[-1]["lines"].append(line)
     return out
 
@@ -218,12 +221,9 @@ def _block_problems(b: dict) -> tuple[list[str], str]:
 
 
 def _refetch(why: str) -> bool:
-    """Whether a BLQ status calls for a new Onsala block: none there (a block
-    after END TABLE counts as none, as stations_in has always read it), or one
+    """Whether a BLQ status calls for a new Onsala block: none there, or one
     Bernese skips for its name line (copied from another station)."""
-    return why in ("absent", "after END TABLE") or why.startswith(
-        ("the name line", "the block headed")
-    )
+    return why == "absent" or why.startswith(("the name line", "the block headed"))
 
 
 def onsala_request(s: Settings, c: Campaign, year: int) -> dict:
@@ -243,7 +243,7 @@ def onsala_request(s: Settings, c: Campaign, year: int) -> dict:
     status = {code: blq_status(text["BLQ"], code, names.get(code, set())) for code in in_sta}
     in_blq = {code for code, why in status.items() if not _refetch(why)}
     seen = set(stations_in("BLQ", text["BLQ"])) | {
-        b["code"].split("_")[0] for b in blq_blocks(text["BLQ"]) if not b["after_end"]
+        b["code"].split("_")[0] for b in blq_blocks(text["BLQ"])
     }
     not_read = sorted(
         f"{code}: {why}" if why != "absent" else f"{code}: {HEADER_UNREAD}"
@@ -287,15 +287,14 @@ def check_blq_reply(s: Settings, c: Campaign, year: int, reply: str) -> dict:
     blq_path = files["BLQ"]
     target = blq_path.read_text(errors="replace") if blq_path.is_file() else ""
     in_blq = stations_in("BLQ", target)
-    # Bernese never reads these; merge_blq.py counts them as present and skips
-    # them, and --replace rewrites them where they are, still after the marker.
     target_blocks = blq_blocks(target)
-    # merge_blq.py's keys before the marker: the header token, upper-cased,
-    # so `  albu` is ALBU but an OLMPP `  ALBU_ALBU` stays ALBU_ALBU.
-    merge_keys = {b["code"] for b in target_blocks if not b["after_end"]}
-    # Every station with some block before the marker, by its 4-character code.
+    # merge_blq.py's keys, over the whole file as Bernese reads it: the header
+    # token, upper-cased, so `  albu` is ALBU but an OLMPP `  ALBU_ALBU` stays
+    # ALBU_ALBU.
+    merge_keys = {b["code"] for b in target_blocks}
+    # Every station with some block, by its 4-character code, and how many.
     existing = set(in_blq) | {k.split("_")[0] for k in merge_keys}
-    hidden = {b["code"].split("_")[0] for b in target_blocks if b["after_end"]} - existing
+    copies = Counter(b["code"].split("_")[0] for b in target_blocks)
     sta_text = files["STA"].read_text(errors="replace") if files["STA"].is_file() else ""
     in_sta = stations_in("STA", sta_text)
     names = plan_sta_names(sta_text)
@@ -313,18 +312,10 @@ def check_blq_reply(s: Settings, c: Campaign, year: int, reply: str) -> dict:
     for b in blocks:
         why, key = _block_problems(b)
         code = b["code"].split("_")[0]  # `  ALBU_ALBU` (OLMPP) is ALBU
-        if b["after_end"]:
-            why.append("after '$$ END TABLE' in the reply")
         if code in seen:
             why.append("twice in the reply")
         seen.add(code)
-        if code in hidden:
-            status = f"in {blq_path.name} after '$$ END TABLE', where Bernese never reads it"
-            why.append(
-                "merge_blq.py treats it as present and leaves it after the marker: move or "
-                "delete that block by hand first"
-            )
-        elif (unread := blq_status(target, code, names.get(code, set()))) == "ok" and (
+        if (unread := blq_status(target, code, names.get(code, set()))) == "ok" and (
             code not in merge_keys
         ):
             # Bernese reads it (`  LORE_LORE`), but merge_blq.py keys it by the
@@ -344,6 +335,15 @@ def check_blq_reply(s: Settings, c: Campaign, year: int, reply: str) -> dict:
             why.append(
                 f"remove or fix the existing {code} block in {blq_path.name} by hand, "
                 "then merge this one"
+            )
+        elif unread == "ok" and copies[code] > 1:
+            # GTOCNL takes the first block that matches, which is not the first
+            # in the file when a misnamed block sits above it; merge_blq.py keys
+            # blocks by header, so --replace cannot be relied on to rewrite it.
+            read_at = blq_read_line(target, code, names.get(code, set()))
+            status = (
+                f"already in {blq_path.name} {copies[code]} times: Bernese reads the block "
+                f"on line {read_at}; remove the others by hand before any --replace"
             )
         elif unread == "ok":
             status = "already in the BLQ: merge_blq.py skips it unless given --replace"

@@ -87,7 +87,7 @@ export function OceanLoading({ campaign, year }: { campaign: string; year: numbe
               </table>
             </div>
           )}
-          <p style={{ fontSize: 13 }}>The merge is the maintainer's step: save the reply as a file, then run <span className="mono">{check.command}</span>, first as a dry run and then with <span className="mono">--apply</span>, while no run is using the BLQ. It keeps a backup and puts new blocks before <span className="mono">$$ END TABLE</span>, where Bernese reads them.</p>
+          <p style={{ fontSize: 13 }}>The merge is the maintainer's step: save the reply as a file, then run <span className="mono">{check.command}</span>, first as a dry run and then with <span className="mono">--apply</span>, while no run is using the BLQ. It keeps a backup and puts new blocks before <span className="mono">$$ END TABLE</span>, the file's last line.</p>
         </div>
       )}
     </section>

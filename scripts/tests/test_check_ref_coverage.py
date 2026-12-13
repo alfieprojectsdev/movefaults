@@ -57,8 +57,9 @@ def test_blq_block_before_end_table_is_found():
     assert cov.blq_status(blq(block("AGUS"), END), "AGUS") == "ok"
 
 
-def test_blq_block_after_end_table_is_reported_as_unread():
-    assert cov.blq_status(blq(END, block("AGUS")), "AGUS") == "after END TABLE"
+def test_blq_block_after_end_table_is_read():
+    """GTOCNL reads past the marker (PHSUP 2026 DOY 230, 2026-12-10)."""
+    assert cov.blq_status(blq(END, block("AGUS")), "AGUS") == "ok"
 
 
 def test_blq_block_indented_one_column_left_is_reported():
@@ -106,11 +107,11 @@ def test_check_reports_only_problems_and_names_the_file():
         "CRD": CRD,
         "STA": "AGUS AGUS  001\r\nPTAG 22006M005  001\r\n",
         "ABB": "AGUS AGUS   AGUS A1\r\nPTAG 22006M005  PTAG P2\r\n",
-        "BLQ": blq(block("AGUS"), END, block("PTAG")),
+        "BLQ": blq(block("AGUS"), END, block("PTAG", indent=" ")),
         "ATL": "AGUS AGUS\r\n 0 0 0 0\r\nPTAG \r\n 0 0 0 0\r\n \r\n",
     }
     problems = cov.check(["AGUS", "PTAG", "XXXX"], files)
-    assert ("PTAG", "BLQ", "after END TABLE") in problems
+    assert ("PTAG", "BLQ", "indented 1 column") in problems
     assert ("PTAG", "ATL", "header 'PTAG' != 'PTAG 22006M005'") in problems
     assert ("XXXX", "CRD", "absent") in problems
     assert not any(p[0] == "AGUS" for p in problems)

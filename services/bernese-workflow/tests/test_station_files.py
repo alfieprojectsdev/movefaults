@@ -174,14 +174,27 @@ def _blq(*sections: list[str], newline: str = "\r\n") -> str:
     return newline.join(lines) + newline
 
 
-def test_blocks_after_end_table_are_found():
+def test_a_block_after_end_table_is_read():
+    """GTOCNL reads past `$$ END TABLE`: PHSUP 2026 DOY 230 rerun with AGUS's
+    block below the marker gave coordinates identical to production."""
     text = _blq(["AGUS", "PTAG"], ["CUSV", "PTAG"])
-    findings = sf.check_blq(text, "X.BLQ")
-    assert _kinds(findings) == [("blq_after_end_table", "CUSV"), ("blq_after_end_table", "PTAG")]
-    assert all(f.blocking for f in findings)
-    by_code = {f.station: f.detail for f in findings}
-    assert "NOT FOUND" in by_code["CUSV"]
-    assert "the block above the marker is the one Bernese reads" in by_code["PTAG"]
+    assert sf.blq_status(text, "CUSV") == "ok"
+    # PTAG's second block is the same as its first: nothing to report.
+    assert sf.check_blq(text, "X.BLQ") == []
+
+
+def test_a_later_block_with_other_coefficients_is_reported_as_never_read():
+    """GTOCNL stops at the first block that matches, so an updated block
+    appended below the old one does not take effect."""
+    lines = _blq(["PTAG"], ["PTAG"]).split("\r\n")
+    lines[17] = lines[17].replace(".01857", ".01858")  # the second block's first data row
+    text = "\r\n".join(lines)
+    (f,) = sf.check_blq(text, "X.BLQ")
+    assert (f.kind, f.station, f.blocking) == ("blq_shadowed", "PTAG", False)
+    assert f.detail.startswith("line 14: Bernese reads the block on line 3 first")
+    # Spacing alone is not a difference.
+    lines[17] = lines[17].replace(" .01858", "  .01857")
+    assert sf.check_blq("\r\n".join(lines), "X.BLQ") == []
 
 
 def test_a_blq_with_every_block_above_the_marker_is_clean():
@@ -252,7 +265,6 @@ def test_stations_with_rinex_missing_from_sta_crd_or_blq():
         ("missing_crd", "NEWS"): "RINEX on DOY 010-012 but absent",
         ("missing_blq", "NEWS"): "RINEX on DOY 010-012 but absent",
         ("missing_crd", "CUSV"): "RINEX on DOY 010-012 but absent",
-        ("missing_blq", "CUSV"): "RINEX on DOY 010-012 but after END TABLE",
         # In the CRD by code, under a name Bernese will not look up.
         ("missing_crd", "PTAG"): "RINEX on DOY 010-012 but CRD names 'PTAG', "
         "STA names 'PTAG 22006M005'",
@@ -365,7 +377,7 @@ def test_the_cli_prints_findings_and_never_rewrites_a_file(tmp_path: Path, capsy
     assert sf.main(argv) == 1
     out = capsys.readouterr().out
     assert "PROBLEM: X.STA: S01R S01R: line 14 repeats line 13 exactly" in out
-    assert "PROBLEM: X.BLQ: CUSV: line" in out
+    assert "X.BLQ: CUSV" not in out  # after END TABLE, and read
     # No --rinex-dir: a station with no full-name ATL block blocks, as overlaps
     # do, and the bare header is its reason rather than a second finding.
     assert "PROBLEM: X.ATL: OVLP: no block under the STA name: header 'OVLP' != 'OVLP OVLP'" in out
@@ -503,14 +515,12 @@ def test_a_name_line_with_the_rest_of_the_station_name_is_read():
     assert sf.check_blq(text, "X.BLQ", {"DAE2": {"DAE2 23902M003"}}) == []
 
 
-def test_a_block_after_the_marker_is_not_called_redundant_beside_a_misnamed_one():
-    """The block above the marker is misnamed, so Bernese reads neither."""
+def test_a_correct_block_after_the_marker_is_read_after_a_misnamed_one():
+    """The block above the marker is misnamed; GTOCNL reads on past the marker."""
     text = _blq_with(_blq_block("DAE2", named="DAEJ"), ["$$ END TABLE"], _blq_block("DAE2"))
-    findings = {f.kind: f for f in sf.check_blq(text, "X.BLQ")}
-    assert "NOT FOUND" in findings["blq_after_end_table"].detail
-    assert sf.blq_status(text, "DAE2") == (
-        "the name line under its header (line 6) names 'DAEJ'; another block is after END TABLE"
-    )
+    assert sf.blq_status(text, "DAE2") == "ok"
+    (f,) = sf.check_blq(text, "X.BLQ")
+    assert (f.kind, f.station, f.blocking) == ("blq_name_line", "DAE2", False)
 
 
 def test_a_third_line_that_is_not_a_name_line_is_described_as_such():
@@ -580,6 +590,14 @@ def test_a_block_cut_short_by_the_marker_is_described_as_such():
     assert sf.blq_status(text, "DAE2") == (
         "the block headed on line 3 has no name line: it ends too soon"
     )
+
+
+def test_the_marker_between_a_header_and_its_name_line_is_read_past():
+    """GTOCNL reads `$$ END TABLE` as a comment like any other: the name line
+    is still the third line below the header."""
+    block = _blq_block("AGUS")
+    text = _blq_with([block[0], "$$ END TABLE", *block[2:]])
+    assert sf.blq_status(text, "AGUS") == "ok"
 
 
 def test_an_overlap_blocks_only_a_station_with_data_over_the_days_to_run() -> None:

@@ -66,10 +66,10 @@ def stations_in(ext: str, text: str) -> dict[str, set[str]]:
             if on and line[:1].isalnum() and not line.startswith("STATION"):
                 add(line.split())
     elif ext in ("ATL", "BLQ"):
+        # GTOCNL and GTATML read to the end of the file: `$$ END TABLE` is a
+        # comment line to them like any other (PHSUP 2026 DOY 230, 2026-12-10).
         for line in lines:
             if line.startswith("$$"):
-                if "END TABLE" in line:
-                    break
                 continue
             t = line.split()
             if t and not re.match(r"^[-+.\d]", t[0]):
@@ -110,13 +110,11 @@ def coverage(s: Settings, c: Campaign, year: int) -> dict:
         if ext == "BLQ":
             blq_text = text
     codes = sorted(set().union(*[set(v) for v in found.values()]))
-    # Every code with a block header before the marker, however written
-    # (`  albu`, `   ALBU`, `  ALBU_ALBU`): a block that is there but unread
-    # is described as such, not as missing.
+    # Every code with a block header, however written (`  albu`, `   ALBU`,
+    # `  ALBU_ALBU`): a block that is there but unread is described as such,
+    # not as missing.
     headed = set(found["BLQ"])
     for line in blq_text.splitlines():
-        if line.startswith("$$ END TABLE"):  # blq_status's marker test
-            break
         tok = line.split()
         if line.startswith("  ") and tok and not tok[0].startswith("$$"):
             if not re.match(r"^[-+.\d]", tok[0]):

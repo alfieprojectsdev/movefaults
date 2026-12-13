@@ -89,10 +89,10 @@ entries:
       Bernese found no readable ocean loading block for STATION NAME in the
       .BLQ named in FILE NAME. The station can be visibly present and still
       "not found". Known causes: the block is indented one column left; the
-      block sits after the "$$ END TABLE" line; the block's name line, the
-      third line under its header ("$$ DAEJ,   RADI TANG ..."), names another
-      station, which happens when a block is copied from another station and
-      only its header is changed; or the station is missing.
+      block's name line, the third line under its header ("$$ DAEJ,   RADI
+      TANG ..."), names another station, which happens when a block is copied
+      from another station and only its header is changed; or the station is
+      missing.
     remedy: >
       Run scripts/check_ref_coverage.py --pcf <PCF> --stations <station list>,
       or bernese-run-year --plan, which also checks the name line. It reports
@@ -103,7 +103,9 @@ entries:
     source: >
       session log 25.2 attempt 4 (PTTN, CALU, URDT); SETTLED.md section 2, BLQ
       rows; PHSUP 2026 DOY 230, 2026-12-09 (DAE2 block copied from DAEJ, its
-      name line still "$$ DAEJ,")
+      name line still "$$ DAEJ,"). A block after "$$ END TABLE" was listed as a
+      cause until 2026-12-13: GTOCNL reads past the marker (the DOY 230 rerun
+      of 2026-12-10 with AGUS's block moved below it was identical)
 
   - emitter: GTATML
     message: ATMOSPHERIC TIDAL LOADING CORRECTION VALUES NOT FOUND
