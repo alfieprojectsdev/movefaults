@@ -164,23 +164,36 @@ def _block_problems(b: dict) -> tuple[list[str], str]:
         )
     if not (lines[0].startswith("  ") and lines[0][2:3] != " "):
         problems.append("the header is not in column 3, where Bernese reads the code")
-    # Against the header as written; a lower-case header with a capital key
-    # line is one problem (the header), reported below.
+    # Against the code in capitals (b["code"] is the header upper-cased): the
+    # key line must read as the fixed header will, so a lower-case header over
+    # a lower-case key line is two problems, not one.
+    code4 = b["code"][:4]
     key = next(
-        (
-            i
-            for i, ln in enumerate(lines[1:], 1)
-            if ln.startswith("$$") and ln[3:7] in (header[:4], b["code"][:4])
-        ),
+        (i for i, ln in enumerate(lines[1:], 1) if ln.startswith("$$") and ln[3:7] == code4),
         None,
     )
-    if header[:4] != b["code"][:4]:  # b["code"] is the header upper-cased
+    if header[:4] != code4:
         problems.append(
             f"the header '{header}' is not in capitals: Bernese matches the code exactly, "
-            f"as '{b['code'][:4]}'"
+            f"as '{code4}'"
         )
+    lower = None
     if key is None:
-        problems.append(f"no '$$ {b['code'][:4]},' key line: GTOCNL would not match the station")
+        lower = next(
+            (
+                ln[:7]
+                for ln in lines[1:]
+                if ln.startswith("$$") and ln[3:7].upper() == code4 and ln[3:7] != code4
+            ),
+            None,
+        )
+    if lower is not None:
+        problems.append(
+            f"the key line '{lower}' is not in capitals: GTOCNL matches it exactly, as '$$ {code4}'"
+        )
+        where = "missing"
+    elif key is None:
+        problems.append(f"no '$$ {code4},' key line: GTOCNL would not match the station")
         where = "missing"
     elif key < 3:
         where = "early"  # merge_blq.py pads it to the third line

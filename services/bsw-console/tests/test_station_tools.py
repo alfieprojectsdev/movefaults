@@ -176,6 +176,13 @@ def test_the_key_line_and_header_are_matched_in_capitals(bsw, ref):
     lower_header = HEADER + block("BTNG").replace("  BTNG\n", "  btng\n", 1)
     why = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, lower_header)["stations"][0]["problems"]
     assert any("is not in capitals" in w for w in why)
+    # Fixing a lower-case header alone would leave a lower-case key line
+    # unmatched, so both are reported.
+    both = HEADER + block("BTNG").replace("  BTNG\n", "  btng\n", 1).replace("$$ BTNG,", "$$ btng,")
+    r = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, both)["stations"][0]
+    assert r["key_line"] == "missing" and not r.get("ready")
+    assert any(w.startswith("the header 'btng'") for w in r["problems"])
+    assert any(w.startswith("the key line '$$ btng'") for w in r["problems"])
 
 
 def test_a_header_out_of_column_or_in_olmpp_form_is_judged_as_bernese_reads_it(bsw, ref):
