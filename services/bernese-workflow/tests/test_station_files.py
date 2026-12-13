@@ -592,6 +592,14 @@ def test_a_block_cut_short_by_the_marker_is_described_as_such():
     )
 
 
+def test_the_marker_between_a_header_and_its_name_line_is_read_past():
+    """GTOCNL reads `$$ END TABLE` as a comment like any other: the name line
+    is still the third line below the header."""
+    block = _blq_block("AGUS")
+    text = _blq_with([block[0], "$$ END TABLE", *block[2:]])
+    assert sf.blq_status(text, "AGUS") == "ok"
+
+
 def test_an_overlap_blocks_only_a_station_with_data_over_the_days_to_run() -> None:
     """LUZON 2026 solved 31/31 with BTUN, SNFO and SPAB overlaps in its STA; S01R's blocked.
 

@@ -214,7 +214,10 @@ def blq_name_line(lines: list[str], header: int, full_names: Iterable[str] = ())
     below = lines[header + 1 : header + 4]
     # split_lines keeps the "" after a final newline: that is the file's end.
     at_end = header + 4 == len(lines) and below[-1:] == [""]
-    if len(below) < 3 or at_end or any(x.startswith(_END_TABLE) for x in below):
+    # `$$ END TABLE` is a comment line to GTOCNL like any other (blq_status),
+    # so one among the two lines above the name line is read past. Only where
+    # the name line should be does it say the block ends too soon.
+    if len(below) < 3 or at_end or below[2].startswith(_END_TABLE):
         return _CUT_SHORT
     # Fortran's A10 reads a short line as if padded with blanks.
     line = below[2].ljust(12)
