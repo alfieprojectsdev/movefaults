@@ -153,9 +153,20 @@ def test_a_station_with_two_blocks_in_the_blq_says_which_one_bernese_reads(bsw, 
     (ref / "LUZON.BLQ").write_text(HEADER + block("BTNG") + "$$ END TABLE\n" + block("BTNG"))
     r = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, HEADER + block("BTNG"))
     assert r["stations"][0]["status"] == (
-        "already in LUZON.BLQ 2 times: Bernese reads the first; "
+        "already in LUZON.BLQ 2 times: Bernese reads the block on line 10; "
         "remove the others by hand before any --replace"
     )
+
+
+def test_two_blocks_where_the_first_is_misnamed_name_the_second_as_read(bsw, ref):
+    """The first block is a copy whose name line still names ALBU: GTOCNL
+    skips it and reads the second, so "remove the others" must not point at
+    the second."""
+    misnamed = block("BTNG").replace("$$ BTNG,", "$$ ALBU,")
+    (ref / "LUZON.BLQ").write_text(HEADER + misnamed + block("BTNG") + "$$ END TABLE\n")
+    r = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, HEADER + block("BTNG"))
+    # HEADER is 9 lines, each block 10: the second block's header is line 20.
+    assert "Bernese reads the block on line 20;" in r["stations"][0]["status"]
 
 
 def test_a_block_after_end_table_in_the_reply_is_merged_like_any_other(bsw, ref):

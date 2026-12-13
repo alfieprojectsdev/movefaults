@@ -24,7 +24,7 @@ import re
 from collections import Counter
 
 import pymap3d
-from bernese_workflow.station_files import blq_status
+from bernese_workflow.station_files import blq_read_line, blq_status
 
 from .settings import Campaign, Settings
 from .stations import HEADER_UNREAD, campaign_files, plan_sta_names, stations_in
@@ -337,11 +337,13 @@ def check_blq_reply(s: Settings, c: Campaign, year: int, reply: str) -> dict:
                 "then merge this one"
             )
         elif unread == "ok" and copies[code] > 1:
-            # GTOCNL takes the first block that matches; merge_blq.py keys
+            # GTOCNL takes the first block that matches, which is not the first
+            # in the file when a misnamed block sits above it; merge_blq.py keys
             # blocks by header, so --replace cannot be relied on to rewrite it.
+            read_at = blq_read_line(target, code, names.get(code, set()))
             status = (
-                f"already in {blq_path.name} {copies[code]} times: Bernese reads the first; "
-                "remove the others by hand before any --replace"
+                f"already in {blq_path.name} {copies[code]} times: Bernese reads the block "
+                f"on line {read_at}; remove the others by hand before any --replace"
             )
         elif unread == "ok":
             status = "already in the BLQ: merge_blq.py skips it unless given --replace"

@@ -264,6 +264,24 @@ def blq_status(text: str, code: str, full_names: Iterable[str] = ()) -> str:
     return "absent"
 
 
+def blq_read_line(text: str, code: str, full_names: Iterable[str] = ()) -> int | None:
+    """The header line (1-based) of the block GTOCNL reads for ``code``: the
+    first whose name line passes, as blq_status finds it. None when no block
+    is read. With two blocks for a code, the first one in the file is not
+    necessarily the one read: a misnamed block above is skipped."""
+    full_names = tuple(full_names)
+    lines = split_lines(text)
+    skip_to = 0  # GTOCNL resumes here after a failed name line
+    for index, line in enumerate(lines):
+        if line.startswith("$$") or index < skip_to:
+            continue
+        if _blq_header_code(line) == code:
+            if blq_name_line(lines, index, full_names) is None:
+                return index + 1
+            skip_to = index + 4
+    return None
+
+
 def _blq_headers(text: str) -> list[tuple[str, int]]:
     """(code, line number) for every block header, `$$ END TABLE` or not."""
     return [
