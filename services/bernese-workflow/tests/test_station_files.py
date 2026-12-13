@@ -703,9 +703,9 @@ def test_without_a_usable_renaming_one_listed_name_passes():
     assert _renamed(["OLDN OLDN"], [20], renamings=bad) == []
 
 
-def test_overlapping_renamings_take_the_first_row_as_gtstna_does():
-    """GTSTNA takes the first TYPE 001 row in file order that matches and
-    holds the time; a listed second name does not help."""
+def test_overlapping_renamings_take_the_first_row_as_rxosta_does():
+    """RXOSTA takes the first TYPE 001 row in file order that matches and
+    overlaps the day; a listed second name does not help."""
     both = [("BILI 12363M001", T0, "", "BILI*"), ("BILI BILI", T0, "", "BILI*")]
     rows = [("BILI BILI", T0, OPEN), ("BILI 12363M001", T0, OPEN)]
 
