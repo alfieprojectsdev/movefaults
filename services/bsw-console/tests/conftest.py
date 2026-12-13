@@ -182,7 +182,11 @@ def build(tmp_path: Path) -> Settings:
     )
     (ref / "LUZON.BLQ").write_text(
         "$$ header\n  ALBU               ALBU\n$$ FES2004_PP ID\n$$\n$$ ALBU,  RADI TANG\n"
-        "  .01 .02\n$$ END TABLE\n  BILI   after the table, unread\n"
+        "  .01 .02\n"
+        # BILI's block copied from ALBU's, only its header changed (PHSUP 2026
+        # DOY 230, DAE2 from DAEJ): Bernese skips it for its name line.
+        "  BILI               BILI\n$$ FES2004_PP ID\n$$\n$$ ALBU,  RADI TANG\n"
+        "  .01 .02\n$$ END TABLE\n"
     )
     # The time series reads <V_RESULT>/STA of every year: LUZON 2020 and 2021
     # here. The 2025 day fixtures hold no estimated station, so they add nothing.

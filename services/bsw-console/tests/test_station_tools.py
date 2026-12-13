@@ -138,13 +138,30 @@ def test_endpoints(bsw, ref):
     assert c.get(f"{base}/apriori-preview", params={"final": "FIN_20259990.CRD"}).status_code == 404
 
 
-def test_a_station_after_end_table_in_the_blq_is_not_ready(bsw, ref):
-    # merge_blq.py counts it as present and skips it (or replaces it in place,
-    # still after the marker), so the merge would leave it invisible to Bernese.
+def test_a_station_after_end_table_in_the_blq_is_already_there(bsw, ref):
+    """GTOCNL reads past the marker (PHSUP 2026 DOY 230, 2026-12-10), and
+    merge_blq.py counts the block as present: nothing to merge."""
     (ref / "LUZON.BLQ").write_text(HEADER + block("ALBU") + "$$ END TABLE\n" + block("BTNG"))
     r = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, HEADER + block("BTNG"))
-    assert "after '$$ END TABLE'" in r["stations"][0]["status"]
-    assert r["stations"][0]["problems"] and not r["ready"] and r["new"] == []
+    assert r["stations"][0]["status"].startswith("already in the BLQ")
+    assert not r["stations"][0]["problems"] and not r["ready"] and r["new"] == []
+
+
+def test_a_station_with_two_blocks_in_the_blq_says_which_one_bernese_reads(bsw, ref):
+    """GTOCNL takes the first block that matches; merge_blq.py --replace keys
+    blocks by header and cannot be relied on to rewrite that one."""
+    (ref / "LUZON.BLQ").write_text(HEADER + block("BTNG") + "$$ END TABLE\n" + block("BTNG"))
+    r = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, HEADER + block("BTNG"))
+    assert r["stations"][0]["status"] == (
+        "already in LUZON.BLQ 2 times: Bernese reads the first; "
+        "remove the others by hand before any --replace"
+    )
+
+
+def test_a_block_after_end_table_in_the_reply_is_merged_like_any_other(bsw, ref):
+    reply = HEADER + block("ALBU") + "$$ END TABLE\n" + block("BTNG")
+    r = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, reply)
+    assert r["new"] == ["BTNG"] and r["ready"]
 
 
 def test_a_reply_with_nothing_new_is_not_ready(bsw, ref):

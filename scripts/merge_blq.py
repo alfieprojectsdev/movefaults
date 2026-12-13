@@ -15,19 +15,20 @@ the Chalmers/Onsala OTL service, which delivers by **email**, so acquiring them
 is a manual step. This handles everything on either side of that step.
 
 WHY IT DOES NOT JUST APPEND
-Two reasons, and the second cost a run before it was understood.
-
 Bernese matches BLQ stations by name, and a duplicate block is worse than a
-missing one: which of two conflicting entries wins is not obvious from the file.
-This refuses to add a station that is already present unless `--replace` is
-given, and reports rather than guessing.
+missing one: GTOCNL takes the first block that matches and never reads the
+rest, so an updated block appended below an old one has no effect, and
+nothing in the file says which one is used. This refuses to add a station
+that is already present unless `--replace` is given, and reports rather than
+guessing.
 
-**Bernese also stops reading at the first `$$ END TABLE`.** Appending to
-end-of-file puts new blocks *after* the terminator, where they are silently
-invisible — the file looks correct, the station is plainly there on inspection,
-and GTOCNL still reports the coefficients missing. New blocks are therefore
-inserted BEFORE that marker, and the incoming file's own header (everything
-above its first station) is dropped rather than carried in mid-file.
+New blocks are inserted BEFORE `$$ END TABLE`, so the marker stays the last
+line as OLMPP writes it, and the incoming file's own header (everything above
+its first station) is dropped rather than carried in mid-file. This is
+tidiness, not a fix: an earlier version of this note said Bernese stops
+reading at the marker, and that was wrong. GTOCNL reads the file to its end
+(PHSUP 2026 DOY 230, 2026-12-10: AGUS's block moved below the marker gave
+coordinates identical to production; docs/SETTLED.md).
 
 Line endings are preserved: these files are CRLF, and rewriting them as LF is
 an unnecessary change to a file other tools read.
@@ -215,18 +216,17 @@ def main() -> int:
     eol = "\r\n" if crlf else "\n"
     lines = target_text.splitlines()
 
-    # Insert BEFORE the terminator: Bernese stops reading at the first
-    # "$$ END TABLE", so anything after it is invisible however well-formed.
+    # Insert BEFORE the terminator, so it stays the file's last line. Bernese
+    # reads past it (see the module docstring); this is the file's layout only.
     end_idx = next(
         (i for i, ln in enumerate(lines) if ln.strip().startswith("$$ END TABLE")),
         len(lines),
     )
     new_lines: list[str] = []
     for name in to_add:
-        # Drop the reply's file-level header AND its terminators. A stray
-        # "$$ END TABLE" carried in mid-file would make Bernese stop reading
-        # there — harmless if it lands after every station, quietly destructive
-        # if a later merge inserts past it.
+        # Drop the reply's file-level header AND its terminators: a second
+        # "$$ END TABLE" in mid-file would mislead a reader of the file, and
+        # this script's own insertion point is the first one.
         blk = [ln.rstrip("\r") for ln in incoming[name]
                if not ln.strip().startswith(("$$ END TABLE", "$$ END HEADER"))]
         new_lines.extend(blk)

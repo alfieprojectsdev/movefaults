@@ -5,20 +5,25 @@ Bernese drops a station for the whole day, without failing the run, when its
 STA TYPE 002 rows overlap in time. On gps3 that happened to one station every
 day: one row was left open to 2099, a second duplicated another, and a third
 started a new receiver while the first was still open. A scan of that file
-found overlaps for three more stations. Ocean loading has two traps of the
-same kind (docs/SETTLED.md §2): a BLQ block after `$$ END TABLE` is never
-read, and an ATL block is matched on the full station name, so `PTAG` and
-`PTAG 22006M005` are different stations. Every one of these reads as correct
-on inspection and surfaces, if at all, as NOT FOUND or a missing station.
+found overlaps for three more stations. Ocean loading has traps of the
+same kind (docs/SETTLED.md §2): a BLQ block whose name line names another
+station is skipped, and an ATL block is matched on the full station name, so
+`PTAG` and `PTAG 22006M005` are different stations. Every one of these reads
+as correct on inspection and surfaces, if at all, as NOT FOUND or a missing
+station. A BLQ block after `$$ END TABLE` is NOT one of them: GTOCNL reads the
+file to its end (PHSUP 2026 DOY 230, 2026-12-10: AGUS's block moved below the
+marker gave coordinates identical to production).
 
 WHAT IT REPORTS
   STA  per full station name: TYPE 002 windows that overlap; exact duplicate
        rows; a row open to 2099 (or with TO blank) that a later row follows;
        a row whose FROM is after its TO; a date column that does not parse.
        An end equal to the next start is the IGS convention, not an overlap.
-  BLQ  every station block after `$$ END TABLE`; every block whose name line
-       (the third line under its header, `$$ DAEJ,   RADI TANG ...`) does
-       not name the header's station, since Bernese skips that block.
+  BLQ  every block whose name line (the third line under its header,
+       `$$ DAEJ,   RADI TANG ...`) does not name the header's station, since
+       Bernese skips that block; every second readable block for a code whose
+       coefficients differ from the first, since Bernese reads only the
+       first. `$$ END TABLE` changes nothing: GTOCNL reads past it.
   ATL  every STA station with no block under its full STA name (atl_status:
        absent, or only a header such as `PTAG` for `PTAG 22006M005`); and
        every header whose code is in the STA under a different full name,
@@ -28,9 +33,9 @@ WHAT IT REPORTS
        the name TYPE 001 renames its marker to on each day, as RXOBV3 does
        (check_abb_presence), else any of its STA names.
   RINEX  stations with RINEX on a day to be run but absent from the STA, the
-       CRD or the BLQ (the BLQ check also says why: after END TABLE,
-       indented one column, a name line naming another station, or
-       absent); and stations in the STA with RINEX on
+       CRD or the BLQ (the BLQ check also says why: indented one column,
+       a name line naming another station, or absent); and stations in
+       the STA with RINEX on
        a day no TYPE 002 row covers (blocking), or covers only in part
        (warning).
 
@@ -43,9 +48,8 @@ with RINEX on a day to run, when the overlap covers that day (S01R, LUZON
 the run, or one that ended before the run's first day (BTUN, SNFO and SPAB in
 LUZON.STA; BTUN, SPAB and URDT in PHNAT.STA), is a warning: it cannot affect
 these days, and blocking on it refused runs that solve. Without a datapool
-scan (the CLI with no --rinex-dir) every overlap blocks. Also blocking: every block
-after END TABLE, and a station with RINEX to run that the STA, CRD or BLQ does
-not have (the header validator already treats a station missing from the STA
+scan (the CLI with no --rinex-dir) every overlap blocks. Also blocking: a
+station with RINEX to run that the STA, CRD or BLQ does not have (the header validator already treats a station missing from the STA
 as an error, and a missing BLQ entry stops GPSEDT). A station with no ATL
 block under its full name blocks when it has RINEX in the days to run, since
 GTATML stops the run with NOT FOUND (PHDEN DOY 200, docs/SETTLED.md section
@@ -56,7 +60,11 @@ block whose name line names another station is a warning on its own, and
 blocks through the RINEX check when the station has data and no other block;
 without a datapool scan it blocks for every STA station with no other
 readable block, as ATL and ABB gaps do. Misnamed blocks for codes outside the
-STA are one warning, since a shared national BLQ can hold many.
+STA are one warning, since a shared national BLQ can hold many. A later block
+that Bernese never reads because an earlier one for the code is read first is
+a warning when their coefficients differ (an update appended below an old
+block does not take effect); identical copies, such as URDT's two in the
+PHxxx BLQs, are not reported.
 A stray ATL header beside a correct block is a warning. A reversed
 window and an unreadable date are warnings: what Bernese does with them has
 not been observed, so they are reported rather than allowed to refuse a run.
@@ -218,29 +226,25 @@ def blq_name_line(lines: list[str], header: int, full_names: Iterable[str] = ())
 
 
 def blq_status(text: str, code: str, full_names: Iterable[str] = ()) -> str:
-    """'ok', 'after END TABLE', 'indented 1 column', a name line naming another
-    station (see blq_name_line), or 'absent'. ``full_names``: the station's STA
-    names, for GTOCNL's 14-character match.
+    """'ok', 'indented 1 column', a name line naming another station (see
+    blq_name_line), or 'absent'. ``full_names``: the station's STA names, for
+    GTOCNL's 14-character match.
 
-    After a header whose name line fails, GTOCNL reads on from the line after
-    the name line, so a header among the three lines below it is never seen
-    (a header line duplicated by a copy-paste)."""
+    GTOCNL reads the whole file and takes the first block that matches:
+    `$$ END TABLE` is a comment line to it like any other `$$` line, so a
+    block after the marker is read (PHSUP 2026 DOY 230, 2026-12-10). After a
+    header whose name line fails, it reads on from the line after the name
+    line, so a header among the three lines below it is never seen (a header
+    line duplicated by a copy-paste)."""
     full_names = tuple(full_names)
-    seen_end = False
-    found_after = misindented = False
+    misindented = False
     misnamed: str | None = None
     skip_to = 0  # GTOCNL resumes here after a failed name line
     lines = split_lines(text)
     for index, line in enumerate(lines):
-        if line.startswith(_END_TABLE):
-            seen_end = True
-            continue
         if line.startswith("$$") or index < skip_to:
             continue
         if _blq_header_code(line) == code:
-            if seen_end:
-                found_after = True
-                continue
             other = blq_name_line(lines, index, full_names)
             if other is None:
                 return "ok"
@@ -251,36 +255,22 @@ def blq_status(text: str, code: str, full_names: Iterable[str] = ()) -> str:
             and line[:1] == " "
             and line[1:2] != " "
             and line[5:6] in _BLQ_NAME_END
-            and not seen_end
         ):
             misindented = True
     if misnamed:
-        also = [
-            note
-            for note, seen in (
-                ("another block is after END TABLE", found_after),
-                ("another block is indented 1 column", misindented),
-            )
-            if seen
-        ]
-        return "; ".join([misnamed, *also])
-    if found_after:
-        return "after END TABLE"
+        return f"{misnamed}; another block is indented 1 column" if misindented else misnamed
     if misindented:
         return "indented 1 column"
     return "absent"
 
 
-def _blq_headers(text: str) -> list[tuple[str, int, bool]]:
-    """(code, line number, after the first `$$ END TABLE`) for every block header."""
-    out: list[tuple[str, int, bool]] = []
-    seen_end = False
-    for number, line in enumerate(split_lines(text), start=1):
-        if line.startswith(_END_TABLE):
-            seen_end = True
-        elif code := _blq_header_code(line):
-            out.append((code, number, seen_end))
-    return out
+def _blq_headers(text: str) -> list[tuple[str, int]]:
+    """(code, line number) for every block header, `$$ END TABLE` or not."""
+    return [
+        (code, number)
+        for number, line in enumerate(split_lines(text), start=1)
+        if (code := _blq_header_code(line))
+    ]
 
 
 def atl_headers(text: str) -> list[tuple[str, int]]:
@@ -339,8 +329,8 @@ KINDS = (
     "sta_reversed",
     "sta_bad_date",
     "sta_empty",
-    "blq_after_end_table",
     "blq_name_line",
+    "blq_shadowed",
     "atl_name",
     "missing_sta",
     "missing_crd",
@@ -485,24 +475,36 @@ def check_sta(text: str, label: str, rows: list[StaRow] | None = None) -> list[F
 
 
 def check_blq(text: str, label: str, names: Mapping[str, set[str]] | None = None) -> list[Finding]:
-    """Every block after `$$ END TABLE`: Bernese never reads it. Blocking.
+    """Blocks Bernese skips or never reaches, each a warning.
 
-    Also every block above the marker whose name line names another station
-    (blq_name_line), as a warning: Bernese skips the block, and whether that
-    stops a run depends on the station having data, which check_rinex_stations
-    decides. ``names``: code -> STA names, for the 14-character form.
+    A block whose name line names another station (blq_name_line): Bernese
+    skips it, and whether that stops a run depends on the station having
+    data, which check_rinex_stations decides. A block for a code whose
+    earlier block Bernese has already read, when the coefficients differ:
+    GTOCNL stops at the first match, so this one is never used. ``names``:
+    code -> STA names, for the 14-character form.
+
+    `$$ END TABLE` plays no part: GTOCNL reads past it (blq_status).
     """
-    headers = _blq_headers(text)
     lines = split_lines(text)
     out = []
-    above: set[str] = set()  # codes with a block above the marker that Bernese reads
+    read: dict[str, int] = {}  # code -> header line of the block Bernese reads
     skip_to: dict[str, int] = {}  # per code: GTOCNL resumes here after a failed name line
-    for code, number in ((c, n) for c, n, after in headers if not after):
-        if code in above or number < skip_to.get(code, 0):
-            continue  # GTOCNL stopped at an earlier block, or never sees this header
+    for code, number in _blq_headers(text):
+        if number < skip_to.get(code, 0):
+            continue  # GTOCNL never sees this header
         wrong = blq_name_line(lines, number - 1, (names or {}).get(code, ()))
+        if code in read:
+            if wrong is None and _blq_values(lines, number) != _blq_values(lines, read[code]):
+                out.append(
+                    Finding(label, "blq_shadowed", code,
+                            f"line {number}: Bernese reads the block on line {read[code]} "
+                            "first and never this one, whose coefficients differ "
+                            "(warning only)", False)
+                )  # fmt: skip
+            continue
         if wrong is None:
-            above.add(code)
+            read[code] = number
             continue
         skip_to[code] = number + 4
         out.append(
@@ -510,17 +512,13 @@ def check_blq(text: str, label: str, names: Mapping[str, set[str]] | None = None
                     f"{_name_line_problem(number, wrong)}, so Bernese skips this block "
                     "(warning only)", False)
         )  # fmt: skip
-    for code, number in ((c, n) for c, n, after in headers if after):
-        note = (
-            "; the block above the marker is the one Bernese reads"
-            if code in above
-            else "; Bernese will report its coefficients NOT FOUND"
-        )
-        out.append(
-            Finding(label, "blq_after_end_table", code,
-                    f"line {number}: block is after $$ END TABLE{note}", True)
-        )  # fmt: skip
     return out
+
+
+def _blq_values(lines: list[str], header_line: int) -> list[list[str]]:
+    """The six coefficient rows GTOCNL reads below a block's name line, as
+    fields, so spacing alone does not make two blocks differ."""
+    return [row.split() for row in lines[header_line + 3 : header_line + 9]]
 
 
 def sta_names(rows: Iterable[StaRow]) -> dict[str, set[str]]:
