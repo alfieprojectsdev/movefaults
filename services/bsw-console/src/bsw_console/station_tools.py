@@ -26,7 +26,7 @@ import pymap3d
 from bernese_workflow.station_files import blq_status
 
 from .settings import Campaign, Settings
-from .stations import HEADER_UNREAD, campaign_files, stations_in
+from .stations import HEADER_UNREAD, campaign_files, plan_sta_names, stations_in
 from .status import year_dir
 
 # --------------------------------------------------------------------------- CRD
@@ -239,7 +239,8 @@ def onsala_request(s: Settings, c: Campaign, year: int) -> dict:
     # requested; the reply check then asks for the bad block to be removed by
     # hand first. not_read lists every block Bernese does not read, requested
     # or not, so the page can say why.
-    status = {code: blq_status(text["BLQ"], code, in_sta[code]) for code in in_sta}
+    names = plan_sta_names(text["STA"])
+    status = {code: blq_status(text["BLQ"], code, names.get(code, set())) for code in in_sta}
     in_blq = {code for code, why in status.items() if not _refetch(why)}
     seen = set(stations_in("BLQ", text["BLQ"])) | {
         b["code"].split("_")[0] for b in blq_blocks(text["BLQ"]) if not b["after_end"]
@@ -295,11 +296,9 @@ def check_blq_reply(s: Settings, c: Campaign, year: int, reply: str) -> dict:
     # Every station with some block before the marker, by its 4-character code.
     existing = set(in_blq) | {k.split("_")[0] for k in merge_keys}
     hidden = {b["code"].split("_")[0] for b in target_blocks if b["after_end"]} - existing
-    in_sta = (
-        stations_in("STA", files["STA"].read_text(errors="replace"))
-        if files["STA"].is_file()
-        else {}
-    )
+    sta_text = files["STA"].read_text(errors="replace") if files["STA"].is_file() else ""
+    in_sta = stations_in("STA", sta_text)
+    names = plan_sta_names(sta_text)
     blocks = blq_blocks(reply)
     problems: list[str] = []
     if not blocks:
@@ -325,7 +324,7 @@ def check_blq_reply(s: Settings, c: Campaign, year: int, reply: str) -> dict:
                 "merge_blq.py treats it as present and leaves it after the marker: move or "
                 "delete that block by hand first"
             )
-        elif (unread := blq_status(target, code, in_sta.get(code, set()))) == "ok" and (
+        elif (unread := blq_status(target, code, names.get(code, set()))) == "ok" and (
             code not in merge_keys
         ):
             # Bernese reads it (`  LORE_LORE`), but merge_blq.py keys it by the

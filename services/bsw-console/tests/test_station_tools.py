@@ -253,3 +253,26 @@ def test_blq_check_refuses_a_cross_site_post(bsw, ref):
         c.post(url, content='{"reply": "x"}', headers={"Content-Type": "text/plain"}).status_code
         == 415
     )
+
+
+def test_a_bare_sta_name_is_read_as_the_plan_reads_it(bsw, ref):
+    """PGN's `PTAG` has no second word: joining tokens would make it `PTAG 001`
+    (the flag), and a block GTOCNL reads would be called unread."""
+    ant = f"{'TRM59800.00':<16}{'NONE':>4}"
+    row = (  # conftest._sta_row's layout
+        f"{'PTAG':<16}      001  {'1980 01 06 00 00 00':<19}  {'':<19}  {'TRIMBLE NETR9':<20}  "
+        f"{'':<20}  999999  {ant:<20}  {'':<20}  999999    0.0000    0.0000    0.000"
+    )
+    (ref / "LUZON.STA").write_text(
+        "TYPE 001: RENAMING OF STATIONS\n\nSTATION NAME\n*****\n"
+        f"{'PTAG':<16}      001\n\nTYPE 002: STATION INFORMATION\n-----\n\nSTATION NAME\n*****\n"
+        f"{row}\n\n\nTYPE 003: HANDLING OF STATION PROBLEMS\n"
+    )
+    # A bare `$$` name line: GTOCNL matches code + columns 3-12 against the
+    # 14-character name, which `PTAG` padded is and `PTAG 001` is not.
+    bare = block("PTAG").replace("$$ PTAG,  RADI TANG  lon/lat: 1 2 3", "$$")
+    (ref / "LUZON.BLQ").write_text(HEADER + bare + "$$ END TABLE\n")
+    r = t.onsala_request(bsw, bsw.campaigns[0], YEAR)
+    assert r["not_read"] == [] and "PTAG" not in r["no_coordinates"]
+    reply = t.check_blq_reply(bsw, bsw.campaigns[0], YEAR, HEADER + block("PTAG"))
+    assert reply["stations"][0]["status"].startswith("already in the BLQ")

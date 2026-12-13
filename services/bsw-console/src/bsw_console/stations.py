@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 
 from bernese_workflow.run_plan import expand_bsw_path, pcf_variable
-from bernese_workflow.station_files import blq_status
+from bernese_workflow.station_files import blq_status, sta_names, sta_type002_rows
 
 from .settings import Campaign, Settings
 from .status import _pcf_text
@@ -26,6 +26,13 @@ _CODE = re.compile(r"^[A-Z0-9]{4}$")
 
 def _first_code(tokens: list[str]) -> str | None:
     return tokens[0] if tokens and _CODE.match(tokens[0]) and not tokens[0].isdigit() else None
+
+
+def plan_sta_names(text: str) -> dict[str, set[str]]:
+    """Code -> full STA names as the plan reads them (TYPE 002's 16-column name
+    field), for blq_status: stations_in joins two tokens, so a bare `PTAG`
+    followed by its flag would read as `PTAG 001`."""
+    return sta_names(sta_type002_rows(text))
 
 
 def stations_in(ext: str, text: str) -> dict[str, set[str]]:
@@ -91,12 +98,15 @@ def campaign_files(s: Settings, c: Campaign, year: int) -> dict[str, Path]:
 def coverage(s: Settings, c: Campaign, year: int) -> dict:
     refdir = refdir_of(s, c, year)
     found: dict[str, dict[str, set[str]]] = {}
+    plan_names: dict[str, set[str]] = {}
     files = {}
     blq_text = ""
     for ext, p in campaign_files(s, c, year).items():
         files[ext] = {"name": p.name, "present": p.is_file()}
         text = p.read_text(errors="replace") if p.is_file() else ""
         found[ext] = stations_in(ext, text) if p.is_file() else {}
+        if ext == "STA":
+            plan_names = plan_sta_names(text) if p.is_file() else {}
         if ext == "BLQ":
             blq_text = text
     codes = sorted(set().union(*[set(v) for v in found.values()]))
@@ -125,7 +135,7 @@ def coverage(s: Settings, c: Campaign, year: int) -> dict:
         # The BLQ cell counts a block only where Bernese reads it: the plan's
         # rule (station_files.blq_status), name line included, so the page and
         # `bernese-run-year --plan` agree on which stations are covered.
-        why = blq_status(blq_text, code, found["STA"].get(code, set())) if blq_text else "absent"
+        why = blq_status(blq_text, code, plan_names.get(code, set())) if blq_text else "absent"
         # `  LORE_LORE` is read by Bernese though stations_in does not list it.
         cells["BLQ"] = max(cells["BLQ"], 1) if why == "ok" else 0
         if code in found["STA"] and why == "absent" and code not in headed:
