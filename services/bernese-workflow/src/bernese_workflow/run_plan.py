@@ -218,7 +218,8 @@ def check_station_files_for_pcf(
     coverage: Coverage | None,
     days: Iterable[int],
     rxosta_names: bool = True,
-    tstanam_stops: bool = True,
+    keep_code: bool = False,
+    bare_code: bool = False,
 ) -> tuple[list[Finding], list[str], list[str]]:
     """station_files' checks on the files this PCF's R2S_COP copies.
 
@@ -284,7 +285,8 @@ def check_station_files_for_pcf(
         days=days,
         year=year,
         rxosta_names=rxosta_names,
-        tstanam_stops=tstanam_stops,
+        keep_code=keep_code,
+        bare_code=bare_code,
     )
     return abb_findings + findings, problems, sources
 
@@ -372,64 +374,73 @@ def _substitute(pcf_text: str, path: str) -> str:
 
 @dataclass(frozen=True)
 class Rxobv3Naming:
-    """How the PCF's RXOBV3 steps name a RINEX file's station.
+    """How the PCF's RXOBV3 steps name a RINEX file's station, step by step.
 
-    ``by_file_name``: every step names it as station_files checks it, RXOSTA
+    ``by_file_name``: some step names it as station_files checks it, RXOSTA
     with STANAM FILE_NAME through the TYPE 001 of the plan's STA (STAINFO
-    `$(STAINF).STA`, as in R2S_GEN). Otherwise the ABB check cannot tell the
-    name day by day and falls back to any listed STA name. ``stops``: a step
-    runs with TSTANAM ERROR, so a day no TYPE 001 row covers stops the run.
-    ``why`` says what the fallback or the scoping rests on.
+    `$(STAINF).STA`, no flag filter: R2S_GEN), so each day's name is checked.
+    With none, the ABB check falls back to any listed STA name. For a day no
+    TYPE 001 row renames, such a step: ``stops`` (TSTANAM ERROR, or unread),
+    drops the file (SKIP), or ``keep_code`` (WARNING, NO_CHECK). ``bare_code``:
+    a FILE_NAME step with no station information renames nothing, so the
+    4-character code needs an ABB line every day. A step none of this models
+    (another STANAM or STA, a flag filter) adds nothing. ``why`` says what the
+    fallback or the scoping rests on.
     """
 
     by_file_name: bool
     stops: bool
     why: str
+    keep_code: bool = False
+    bare_code: bool = False
 
 
 def rxobv3_naming(opt_root: Path, pcf_text: str, sta: Path | None) -> Rxobv3Naming:
-    """Read STANAM, STAINFO and TSTANAM from each RXOBV3 step's RXOBV3.INP."""
+    """Read STANAM, STAINFO, STAFLG/FLG001 and TSTANAM from each RXOBV3 step's
+    RXOBV3.INP (RXOB3I maps TSTANAM NO_CHECK/WARNING/SKIP/ERROR to 0-3; RXOBV3
+    drops a file at 2 and stops at 3)."""
     dirs = _rxobv3_dirs(pcf_text)
     if not dirs:
         return Rxobv3Naming(False, False, "the PCF runs no RXOBV3 step")
-    by_file_name, stops, why = True, False, []
-    seen: list[str] = []  # the TSTANAM values read
+    modelled = stops = keep_code = bare_code = False
+    why: list[str] = []
+    seen: list[str] = []  # the TSTANAM values of the modelled steps
     for d in dirs:
         try:
             text = (opt_root / d / "RXOBV3.INP").read_text(errors="replace")
         except OSError:
-            by_file_name = False
             why.append(f"{d}/RXOBV3.INP cannot be read")
             continue
-        stanam, info = _inp_value(text, "STANAM"), _inp_value(text, "STAINFO")
+        stanam = (_inp_value(text, "STANAM") or "").upper()
+        info = _inp_value(text, "STAINFO")
+        if stanam != "FILE_NAME":
+            why.append(f"{d} names the station by {stanam or 'an unread STANAM'}")
+            continue
+        if not info:
+            bare_code = True  # RXOB3I sets TSTANAM 0 and nothing renames
+            why.append(f"{d} reads no station information file and keeps the code")
+            continue
+        base = _substitute(pcf_text, info.replace("\\", "/")).rsplit("/", 1)[-1]
+        if sta is None or base.upper() != sta.name.upper():
+            why.append(f"{d} renames through {base}, not the plan's STA")
+            continue
+        flags = (_inp_value(text, "FLG001") or "999").replace(",", " ").split()
+        if (_inp_value(text, "STAFLG") or "0") not in ("0", "") and "999" not in flags:
+            why.append(f"{d} reads only TYPE 001 rows flagged {' '.join(flags)}")
+            continue
+        modelled = True
         tstanam = (_inp_value(text, "TSTANAM") or "").upper()
         if tstanam and tstanam not in seen:
             seen.append(tstanam)
-        base = _substitute(pcf_text, (info or "").replace("\\", "/")).rsplit("/", 1)[-1]
-        if not info:
-            by_file_name = False  # no station information: RXOBV3 renames nothing
-            why.append(f"{d} reads no station information file")
-            continue
-        if (stanam or "").upper() != "FILE_NAME":
-            by_file_name = False
-            why.append(f"{d} names the station by {stanam or 'an unread STANAM'}")
-        if sta is None or base.upper() != sta.name.upper():
-            by_file_name = False
-            why.append(f"{d} renames through {base}, not the plan's STA")
-        flags = (_inp_value(text, "FLG001") or "999").replace(",", " ").split()
-        if (_inp_value(text, "STAFLG") or "0") not in ("0", "") and "999" not in flags:
-            by_file_name = False  # RXOSTA sees only the TYPE 001 rows with these flags
-            why.append(f"{d} reads only TYPE 001 rows flagged {' '.join(flags)}")
-        if tstanam == "ERROR":
-            stops = True
-        elif not tstanam:
-            stops = True  # unread: fail closed, as an unread ABBUPD would not
-            why.append(f"{d}'s TSTANAM could not be read")
-    if not why:
-        why.append(f"RXOBV3 ({', '.join(dirs)}) runs with TSTANAM {'/'.join(seen)}")
-    elif not stops:
-        why.append(f"no RXOBV3 step ({', '.join(dirs)}) runs with TSTANAM ERROR")
-    return Rxobv3Naming(by_file_name, stops, "; ".join(why))
+        if tstanam in ("WARNING", "NO_CHECK"):
+            keep_code = True
+        elif tstanam != "SKIP":
+            stops = True  # ERROR, or unread: fail closed
+            if tstanam != "ERROR":
+                why.append(f"{d}'s TSTANAM could not be read")
+    if modelled:
+        why.append(f"RXOBV3 runs with TSTANAM {'/'.join(seen) or 'unread'}")
+    return Rxobv3Naming(modelled, stops, "; ".join(why), keep_code, bare_code)
 
 
 def scope_no_rename(findings: list[Finding], naming: Rxobv3Naming) -> list[Finding]:
@@ -745,7 +756,7 @@ def plan_from_env(
         naming = rxobv3_naming(u / "OPT", pcf_text, sta)
         findings, check_problems, check_sources = check_station_files_for_pcf(
             pcf_text, env, year, d / "REF54", sta, coverage, plan.todo,
-            naming.by_file_name, naming.stops,
+            naming.by_file_name, naming.keep_code, naming.bare_code,
         )  # fmt: skip
         if not naming.by_file_name:
             check_sources.append(f"ABB names: any listed STA name passes ({naming.why})")

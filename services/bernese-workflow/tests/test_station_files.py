@@ -13,7 +13,7 @@ import pytest
 from bernese_workflow import station_files as sf
 from pogf_geodetic_suite.qc.completeness import Coverage
 
-from .station_fixtures import abb_text, atl_text, sta_text
+from .station_fixtures import abb_text, atl_text, renaming_row, sta_text
 
 REPO = Path(__file__).resolve().parents[3]
 LUZON = REPO / "config" / "bernese" / "gpsuser52-luzon" / "STA"
@@ -892,10 +892,38 @@ def test_without_tstanam_error_an_unrenamed_day_needs_the_bare_code():
             coverage=_coverage({13: {"OLDN"}}),
             days=[13],
             year=2025,
-            tstanam_stops=False,
+            keep_code=True,
         )
 
     missing, gap_f = sorted(check(["OLDN OLDN"]), key=lambda f: f.kind)
     assert missing.kind == "missing_abb" and "no line for 'OLDN'" in missing.detail
-    assert gap_f.kind == "sta_no_rename" and gap_f.detail.endswith("keeps the name OLDN")
+    assert gap_f.kind == "sta_no_rename"
     assert _kinds(check(["OLDN OLDN", "OLDN"])) == [("sta_no_rename", "OLDN")]
+
+
+def test_type001_is_read_as_d_stacrx_reads_it():
+    """D_STACRX reads TYPE 001 to its first blank line, and the old-name
+    pattern as A16: rows after a stray blank line rename nothing."""
+    text = sta_text(RENAMED_ROWS, renamings=RENAMED)
+    first = renaming_row(*RENAMED[0])
+    cut = text.replace(first + "\n", first + "\n\n", 1)
+    assert [r.name for r in sf.sta_type001_rows(text)] == ["OLDN OLDN", "OLDN 99999M001"]
+    assert [r.name for r in sf.sta_type001_rows(cut)] == ["OLDN OLDN"]
+    long = renaming_row("OLDN OLDN", T0, "", "OLDN*") + "XXXX"
+    assert sf.sta_type001_rows(text.replace(first, long, 1))[0].pattern == "OLDN*"
+
+
+def test_a_step_with_no_station_information_needs_the_bare_code():
+    def check(abb):
+        return sf.check_station_files(
+            sta=("X.STA", sta_text(RENAMED_ROWS, renamings=RENAMED)),
+            abb=("X.ABB", abb_text(abb)),
+            coverage=_coverage({20: {"OLDN"}}),
+            days=[20],
+            year=2025,
+            bare_code=True,
+        )
+
+    (f,) = check(["OLDN 99999M001"])
+    assert f.kind == "missing_abb" and "no line for 'OLDN'" in f.detail
+    assert check(["OLDN 99999M001", "OLDN"]) == []

@@ -961,19 +961,21 @@ _NAMING_OK = 'STAINFO 1  "./DUMMY/STA/$(STAINF).STA"\nSTANAM 1  "FILE_NAME"\nTST
 
 
 @pytest.mark.parametrize(
-    ("inp", "by_file_name", "stops"),
+    ("inp", "expected"),
     [
-        (_NAMING_OK, True, True),  # R2S_GEN
-        (_NAMING_OK.replace('"ERROR"', '"WARNING"'), True, False),  # LPD_APR
-        (_NAMING_OK.replace("FILE_NAME", "MARKER_DOMES"), False, True),  # CLK_GEN
-        (_NAMING_OK.replace("$(STAINF)", "$(CRDINF)"), False, True),  # V_CRDINF = PHSUP
-        (_NAMING_OK.replace('1  "./DUMMY/STA/$(STAINF).STA"', "0"), False, False),
-        (_NAMING_OK.replace('TSTANAM 1  "ERROR"\n', ""), True, True),  # unread: fail closed
-        (_NAMING_OK + 'STAFLG 1  "1"\nFLG001 1  "001"\n', False, True),  # flag filter
-        (_NAMING_OK + 'STAFLG 1  "1"\nFLG001 1  "999"\n', True, True),  # 999: every flag
+        # (by_file_name, stops, keep_code, bare_code)
+        (_NAMING_OK, (True, True, False, False)),  # R2S_GEN
+        (_NAMING_OK.replace('"ERROR"', '"WARNING"'), (True, False, True, False)),  # LPD_APR
+        (_NAMING_OK.replace('"ERROR"', '"SKIP"'), (True, False, False, False)),  # file dropped
+        (_NAMING_OK.replace("FILE_NAME", "MARKER_DOMES"), (False, False, False, False)),  # CLK_GEN
+        (_NAMING_OK.replace("$(STAINF)", "$(CRDINF)"), (False, False, False, False)),
+        (_NAMING_OK.replace('1  "./DUMMY/STA/$(STAINF).STA"', "0"), (False, False, False, True)),
+        (_NAMING_OK.replace('TSTANAM 1  "ERROR"\n', ""), (True, True, False, False)),  # unread
+        (_NAMING_OK + 'STAFLG 1  "1"\nFLG001 1  "001"\n', (False, False, False, False)),
+        (_NAMING_OK + 'STAFLG 1  "1"\nFLG001 1  "999"\n', (True, True, False, False)),
     ],
 )
-def test_rxobv3_naming_reads_stanam_stainfo_and_tstanam(tmp_path, inp, by_file_name, stops):
+def test_rxobv3_naming_reads_stanam_stainfo_and_tstanam(tmp_path, inp, expected):
     from bernese_workflow.run_plan import rxobv3_naming
 
     (tmp_path / "R2S_GEN").mkdir()
@@ -983,9 +985,25 @@ def test_rxobv3_naming_reads_stanam_stainfo_and_tstanam(tmp_path, inp, by_file_n
         "V_CRDINF = PHSUP;\nV_STAINF = PHNAT;\n"
     )
     n = rxobv3_naming(tmp_path, pcf, Path("/x/PHNAT.STA"))
-    assert (n.by_file_name, n.stops) == (by_file_name, stops)
+    assert (n.by_file_name, n.stops, n.keep_code, n.bare_code) == expected
     none = rxobv3_naming(tmp_path, "PID  SCRIPT\nVARIABLE\n", Path("/x/PHNAT.STA"))
     assert (none.by_file_name, none.stops) == (False, False)
+
+
+def test_rxobv3_naming_takes_each_step_on_its_own(tmp_path):
+    """A second step with no station information does not switch off the
+    day-by-day names R2S_GEN needs; it adds the bare code."""
+    from bernese_workflow.run_plan import rxobv3_naming
+
+    for d, inp in (("R2S_GEN", _NAMING_OK), ("OTHER", 'STAINFO 0\nSTANAM 1  "FILE_NAME"\n')):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "RXOBV3.INP").write_text(inp)
+    pcf = (
+        "PID  SCRIPT    OPT_DIR\n221  RXOBV3AP  R2S_GEN   CPU=ANY\n"
+        "300  RXOBV3_P  OTHER     CPU=ANY\nVARIABLE\nV_STAINF = PHNAT;\n"
+    )
+    n = rxobv3_naming(tmp_path, pcf, Path("/x/PHNAT.STA"))
+    assert (n.by_file_name, n.stops, n.keep_code, n.bare_code) == (True, True, False, True)
 
 
 def test_a_day_no_renaming_covers_blocks_only_with_tstanam_error():
