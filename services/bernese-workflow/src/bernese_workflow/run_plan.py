@@ -46,7 +46,7 @@ from pogf_geodetic_suite.qc.completeness import Coverage, days_in_year, scan
 
 from .month_driver import fin_banked, session_for
 from .panel_sanitizer import find_dangling_jumps, find_dangling_waits
-from .station_files import Finding, check_station_files
+from .station_files import Finding, check_station_files, has_type001
 from .station_files import read_text as read_station_file
 
 MIN_REFERENCES = 3
@@ -445,6 +445,14 @@ def rxobv3_naming(opt_root: Path, pcf_text: str, sta: Path | None) -> Rxobv3Nami
     return Rxobv3Naming(modelled, stops, "; ".join(why), keep_code, bare_code)
 
 
+def _sta_has_type001(sta: Path) -> bool:
+    """True also when the STA cannot be read: the check reports that itself."""
+    try:
+        return has_type001(read_station_file(sta))
+    except OSError:
+        return True
+
+
 def scope_no_rename(findings: list[Finding], naming: Rxobv3Naming) -> list[Finding]:
     """sta_no_rename findings made warnings unless an RXOBV3 step stops on them."""
     if naming.stops:
@@ -767,6 +775,11 @@ def plan_from_env(
         )  # fmt: skip
         if not naming.by_file_name:
             check_sources.append(f"ABB names: any listed STA name passes ({naming.why})")
+        elif not _sta_has_type001(sta):
+            plan.warnings.append(
+                f"{sta.name} has no TYPE 001 section: Bernese stops reading it ('missed "
+                "TYPE 001'), and the ABB check takes any listed STA name"
+            )
         findings = scope_missing_abb(findings, rxobv3_abbupd(u / "OPT", pcf_text))
         findings = scope_no_rename(findings, naming)
         plan.problems += check_problems

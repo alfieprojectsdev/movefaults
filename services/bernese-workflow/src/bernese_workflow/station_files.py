@@ -639,8 +639,9 @@ class Renaming:
 
 
 def has_type001(content: str) -> bool:
-    """Whether a .STA text has a TYPE 001 section (rows or none)."""
-    return "TYPE 001" in content  # D_STACRX's findPatternLoc
+    """Whether a .STA text has a TYPE 001 section (rows or none), found as
+    D_STACRX's findPatternLoc finds it."""
+    return "TYPE 001" in content
 
 
 def sta_type001_rows(content: str) -> list[Renaming]:
@@ -697,7 +698,8 @@ def _renamed_to(code: str, day_start: dt.datetime, renamings: list[Renaming]) ->
     """The name RXOBV3 gives the RINEX file of ``code`` for the day starting
     ``day_start``: "" when no TYPE 001 row renames it, None when that cannot
     be told (a matching row, before any that covers the day, with a date
-    that does not parse and might cover it).
+    that does not parse and might cover it, or a matching row that starts or
+    ends inside the day, where the file's own span decides).
 
     As RXOSTA.f90 does it with STANAM FILE_NAME (R2S_GEN's RXOBV3.INP): the
     station is the first 4 characters of the file name, the code; the first
@@ -705,9 +707,16 @@ def _renamed_to(code: str, day_start: dt.datetime, renamings: list[Renaming]) ->
     whose old-name pattern matches (WILDCD) gives the name.
     """
     day_end = day_start + _LAST_EPOCH
-    for r in renamings:
-        if not (r.pattern and wildcard_match(r.pattern, code)):
-            continue
+    matching = [r for r in renamings if r.pattern and wildcard_match(r.pattern, code)]
+    # RXOSTA compares the file's own first and last epochs. A matching row
+    # that starts or ends inside the day can give a file that starts late or
+    # ends early another name than the full day's, so that day is unknown.
+    for r in matching:
+        if (r.start and day_start < r.start < day_start + dt.timedelta(days=1)) or (
+            r.end and day_start <= r.end < day_end
+        ):
+            return None
+    for r in matching:
         if r.usable or (r.start is not None and r.end is not None):
             # Both dates known (FROM after TO included): RXOSTA's comparison.
             if _rxosta_overlap(day_start, day_end, r.start, r.end):
@@ -1034,8 +1043,9 @@ def check_station_files(
             if f.station not in missing  # reported below, with the same reason
         ]
         out += check_atl_presence(atl[1], atl[0], names, active_days, missing)
-    # TYPE 001 as RXOSTA reads it: None where the name cannot be modelled
-    # (the PCF names stations otherwise, or the STA has no TYPE 001 section).
+    # TYPE 001 as RXOSTA reads it: None where the name cannot be modelled (the
+    # PCF names stations otherwise, or the STA has no TYPE 001 section, which
+    # D_STACRX refuses with 'missed TYPE 001'; run_plan warns of that).
     renamings = (
         sta_type001_rows(sta_text) if rxosta_names and has_type001(sta_text) else None
     )
@@ -1182,6 +1192,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.abb:
         print("ABB: a missing line is a problem, as RXOBV3 with ABBUPD ERROR (R2S_GEN) stops on "
               "it; `bernese-run-year --plan` reads ABBUPD from the PCF")  # fmt: skip
+    if any(f.kind == "sta_no_rename" for f in findings):
+        print("TYPE 001: a day no row renames is a problem, as RXOBV3 with TSTANAM ERROR (R2S_GEN) "
+              "stops on it; `bernese-run-year --plan` reads TSTANAM from the PCF")  # fmt: skip
     blocking = [f for f in findings if f.blocking]
     for f in findings:
         print(f"  {'PROBLEM' if f.blocking else 'WARNING'}: {f}")
