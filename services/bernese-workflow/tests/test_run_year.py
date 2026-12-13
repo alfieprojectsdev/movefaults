@@ -885,7 +885,7 @@ def _rxobv3(cli_env: Path, abbupd: str | None) -> None:
     pcf.write_text(pcf.read_text().replace("VARIABLE", steps + "VARIABLE", 1))
     if abbupd is not None:
         inp = cli_env / "U" / "OPT" / "R2S_GEN" / "RXOBV3.INP"
-        inp.write_text(f'ABBUPD 1  "{abbupd}"\n')
+        inp.write_text(f'ABBREV 1  "./DUMMY/STA/$(CRDINF).ABB"\nABBUPD 1  "{abbupd}"\n')
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="fcntl locks are POSIX")
@@ -919,10 +919,14 @@ def test_a_missing_abb_line_blocks_only_where_rxobv3_stops_on_it(
         ('ABBREV 1  "./DUMMY/STA/$(CRDINF).ABB"\nABBUPD 1  "ERROR"\n', "ERROR"),
         ('ABBREV 1  "./DUMMY/STA/$(CRDINF).ABB"\nABBUPD 1  "UPDATE+"\n', "UPDATE"),
         ('ABBREV 0\nABBUPD 1  "ERROR"\n', "none"),  # no table: ABBUPD inactive
-        ('ABBREV 1  "./DUMMY/STA/$(ABBINF).ABB"\nABBUPD 1  "ERROR"\n', "other"),
+        ('ABBREV 1  "./DUMMY/STA/LEO.ABB"\nABBUPD 1  "ERROR"\n', "other"),
         # the same file named by a fixed path is still the table the plan checks
         ('ABBREV 1  "${P}/PHSUP/STA/PHSUP.ABB"\nABBUPD 1  "ERROR"\n', "ERROR"),
         ('ABBREV 1  "./DUMMY/STA/$(CRDINF).ABB"\n', "unknown"),
+        ('ABBUPD 1  "ERROR"\n', "ERROR"),  # no ABBREV line read: ERROR still blocks
+        ('ABBREV 1  "PHSUP.ABB"\nABBUPD 1  "ERROR"\n', "ERROR"),  # bare file name
+        ('ABBREV 1  "./DUMMY/STA/$(ABBINF).ABB"\nABBUPD 1  "ERROR"\n', "ERROR"),  # V_ABBINF=PHSUP
+        ('ABBREV 1  "${P}\\PHSUP\\STA\\PHSUP.ABB"\nABBUPD 1  "ERROR"\n', "ERROR"),
     ],
 )
 def test_rxobv3_abbupd_reads_the_panel_as_rxobv3_does(tmp_path, inp, state) -> None:
@@ -930,7 +934,10 @@ def test_rxobv3_abbupd_reads_the_panel_as_rxobv3_does(tmp_path, inp, state) -> N
 
     (tmp_path / "R2S_GEN").mkdir()
     (tmp_path / "R2S_GEN" / "RXOBV3.INP").write_text(inp)
-    pcf = "PID  SCRIPT    OPT_DIR\n221  RXOBV3AP  R2S_GEN   CPU=ANY\nVARIABLE\nV_CRDINF = PHSUP;\n"
+    pcf = (
+        "PID  SCRIPT    OPT_DIR\n221  RXOBV3AP  R2S_GEN   CPU=ANY\nVARIABLE\n"
+        "V_CRDINF = PHSUP;\nV_ABBINF = PHSUP;\n"
+    )
     assert rxobv3_abbupd(tmp_path, pcf) == (state, "R2S_GEN")
     assert rxobv3_abbupd(tmp_path, "PID  SCRIPT\nVARIABLE\n") == ("none", "")
 
@@ -948,3 +955,93 @@ def test_an_unreadable_abb_warns_and_the_run_goes_ahead(cli_env, monkeypatch, ca
     out = capsys.readouterr().out
     assert "WARNING: PHR.ABB: -: cannot read" in out
     assert "PROBLEM" not in out
+
+
+_NAMING_OK = (
+    'STAINFO 1  "./DUMMY/STA/$(STAINF).STA"\nSTANAM 1  "FILE_NAME"\nTSTANAM 1  "ERROR"\n'
+    'STAFLG 1  "0"\n'
+)
+
+
+@pytest.mark.parametrize(
+    ("inp", "expected"),
+    [
+        # (by_file_name, stops, keep_code, bare_code)
+        (_NAMING_OK, (True, True, False, False)),  # R2S_GEN
+        (_NAMING_OK.replace('"ERROR"', '"WARNING"'), (True, False, True, False)),  # LPD_APR
+        (_NAMING_OK.replace('"ERROR"', '"SKIP"'), (True, False, False, False)),  # file dropped
+        # not modelled, but its TSTANAM ERROR still stops the run
+        (_NAMING_OK.replace("FILE_NAME", "MARKER_DOMES"), (False, True, False, False)),  # CLK_GEN
+        (_NAMING_OK.replace("$(STAINF)", "$(CRDINF)"), (False, True, False, False)),
+        (_NAMING_OK.replace('1  "./DUMMY/STA/$(STAINF).STA"', "0"), (False, False, False, True)),
+        (_NAMING_OK.replace('TSTANAM 1  "ERROR"\n', ""), (True, True, False, False)),  # unread
+        (_NAMING_OK.replace('STAFLG 1  "0"', 'STAFLG 1  "1"\nFLG001 1  "001"'), (False, True, False, False)),
+        (_NAMING_OK.replace('STAFLG 1  "0"', 'STAFLG 1  "1"\nFLG001 1  "999"'), (True, True, False, False)),
+        # a line that cannot be read: not modelled, and fail closed
+        (_NAMING_OK.replace('STAINFO 1  "./DUMMY/STA/$(STAINF).STA"\n', ""), (False, True, False, False)),
+        (_NAMING_OK.replace('STAFLG 1  "0"\n', ""), (False, True, False, False)),
+    ],
+)
+def test_rxobv3_naming_reads_stanam_stainfo_and_tstanam(tmp_path, inp, expected):
+    from bernese_workflow.run_plan import rxobv3_naming
+
+    (tmp_path / "R2S_GEN").mkdir()
+    (tmp_path / "R2S_GEN" / "RXOBV3.INP").write_text(inp)
+    pcf = (
+        "PID  SCRIPT    OPT_DIR\n221  RXOBV3AP  R2S_GEN   CPU=ANY\nVARIABLE\n"
+        "V_CRDINF = PHSUP;\nV_STAINF = PHNAT;\n"
+    )
+    n = rxobv3_naming(tmp_path, pcf, Path("/x/PHNAT.STA"))
+    assert (n.by_file_name, n.stops, n.keep_code, n.bare_code) == expected
+    none = rxobv3_naming(tmp_path, "PID  SCRIPT\nVARIABLE\n", Path("/x/PHNAT.STA"))
+    assert (none.by_file_name, none.stops) == (False, False)
+
+
+def test_rxobv3_naming_takes_each_step_on_its_own(tmp_path):
+    """A second step with no station information does not switch off the
+    day-by-day names R2S_GEN needs; it adds the bare code."""
+    from bernese_workflow.run_plan import rxobv3_naming
+
+    for d, inp in (
+        ("R2S_GEN", _NAMING_OK),
+        ("OTHER", 'STAINFO 0\nSTANAM 1  "FILE_NAME"\nSTAFLG 1  "0"\n'),
+    ):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "RXOBV3.INP").write_text(inp)
+    pcf = (
+        "PID  SCRIPT    OPT_DIR\n221  RXOBV3AP  R2S_GEN   CPU=ANY\n"
+        "300  RXOBV3_P  OTHER     CPU=ANY\nVARIABLE\nV_STAINF = PHNAT;\n"
+    )
+    n = rxobv3_naming(tmp_path, pcf, Path("/x/PHNAT.STA"))
+    assert (n.by_file_name, n.stops, n.keep_code, n.bare_code) == (True, True, False, True)
+    # That step adds a missing line itself (ABBUPD UPDATE): no bare-code line needed.
+    (tmp_path / "OTHER" / "RXOBV3.INP").write_text(
+        'STAINFO 0\nSTANAM 1  "FILE_NAME"\nSTAFLG 1  "0"\nABBREV 1  "./DUMMY/STA/$(CRDINF).ABB"\n'
+        'ABBUPD 1  "UPDATE"\n'
+    )
+    assert not rxobv3_naming(tmp_path, pcf, Path("/x/PHNAT.STA")).bare_code
+
+
+def test_a_day_no_renaming_covers_blocks_only_with_tstanam_error():
+    from bernese_workflow.run_plan import Rxobv3Naming, scope_no_rename
+    from bernese_workflow.station_files import Finding
+
+    f = Finding("X.STA", "sta_no_rename", "OLDN", "RINEX on DOY 20 but ...", True)
+    assert scope_no_rename([f], Rxobv3Naming(True, True, "")) == [f]
+    (w,) = scope_no_rename([f], Rxobv3Naming(True, False, "TSTANAM WARNING"))
+    assert not w.blocking and "(warning only: TSTANAM WARNING)" in w.detail
+
+
+def test_an_unreadable_second_step_keeps_a_gap_blocking(tmp_path):
+    """R2S_GEN with SKIP would only warn; a second step whose panel cannot be
+    read may stop on the same day, so the plan fails closed."""
+    from bernese_workflow.run_plan import rxobv3_naming
+
+    (tmp_path / "R2S_GEN").mkdir()
+    (tmp_path / "R2S_GEN" / "RXOBV3.INP").write_text(_NAMING_OK.replace('"ERROR"', '"SKIP"'))
+    pcf = (
+        "PID  SCRIPT    OPT_DIR\n221  RXOBV3AP  R2S_GEN   CPU=ANY\n"
+        "300  RXOBV3_P  GONE      CPU=ANY\nVARIABLE\nV_STAINF = PHNAT;\n"
+    )
+    n = rxobv3_naming(tmp_path, pcf, Path("/x/PHNAT.STA"))
+    assert (n.by_file_name, n.stops) == (True, True)

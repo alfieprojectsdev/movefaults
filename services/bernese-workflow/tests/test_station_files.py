@@ -13,7 +13,7 @@ import pytest
 from bernese_workflow import station_files as sf
 from pogf_geodetic_suite.qc.completeness import Coverage
 
-from .station_fixtures import abb_text, atl_text, sta_text
+from .station_fixtures import abb_text, atl_text, renaming_row, sta_text
 
 REPO = Path(__file__).resolve().parents[3]
 LUZON = REPO / "config" / "bernese" / "gpsuser52-luzon" / "STA"
@@ -660,6 +660,83 @@ def test_a_full_name_mismatch_blocks_with_the_header_as_its_reason(newline):
     assert f.detail == "RINEX on DOY 010-011 but header 'PTAG' != 'PTAG 22006M005'"
 
 
+RENAMED = [  # TYPE 001: marker OLDN renamed to the new name from 2025-01-12
+    ("OLDN OLDN", T0, "2025 01 11 23 59 59", "OLDN*"),
+    ("OLDN 99999M001", "2025 01 12 00 00 00", "", "OLDN*"),
+]
+RENAMED_ROWS = [
+    ("OLDN OLDN", T0, "2025 01 11 23 59 59"),
+    ("OLDN 99999M001", "2025 01 12 00 00 00", OPEN),
+]
+
+
+def _renamed(abb: list[str], days, renamings=RENAMED):
+    return sf.check_station_files(
+        sta=("X.STA", sta_text(RENAMED_ROWS, renamings=renamings)),
+        abb=("X.ABB", abb_text(abb)),
+        coverage=_coverage({d: {"OLDN"} for d in days}),
+        days=days,
+        year=2025,
+    )
+
+
+def test_a_renamed_station_needs_a_line_for_its_current_name():
+    """RXOBV3 renames the marker through TYPE 001: after the rename only the
+    new name will do, and a listed old name does not pass the station."""
+    (f,) = _renamed(["OLDN OLDN"], [20])
+    assert (f.kind, f.station, f.blocking) == ("missing_abb", "OLDN", True)
+    assert f.detail == "RINEX on DOY 020 but no line for 'OLDN 99999M001'"
+
+
+def test_a_rename_inside_the_run_blocks_only_the_days_after_it():
+    (f,) = _renamed(["OLDN OLDN"], range(10, 16))
+    assert f.detail == "RINEX on DOY 012-015 but no line for 'OLDN 99999M001'"
+    (g,) = _renamed(["OLDN 99999M001"], range(10, 16))
+    assert g.detail == "RINEX on DOY 010-011 but no line for 'OLDN OLDN'"
+    assert _renamed(["OLDN OLDN", "OLDN 99999M001"], range(10, 16)) == []
+
+
+def test_without_a_usable_renaming_one_listed_name_passes():
+    """A TYPE 001 date that does not parse: the name cannot be told, so the
+    check falls back to one listed name (sta_bad_date reports the date)."""
+    bad = [("OLDN OLDN", T0, "2025 99 99 00 00 00", "OLDN*"), RENAMED[1]]
+    assert _renamed(["OLDN OLDN"], [20], renamings=bad) == []
+
+
+def test_overlapping_renamings_take_the_first_row_as_rxosta_does():
+    """RXOSTA takes the first TYPE 001 row in file order that matches and
+    overlaps the day; a listed second name does not help."""
+    both = [("BILI 12363M001", T0, "", "BILI*"), ("BILI BILI", T0, "", "BILI*")]
+    rows = [("BILI BILI", T0, OPEN), ("BILI 12363M001", T0, OPEN)]
+
+    def check(abb):
+        return sf.check_station_files(
+            sta=("X.STA", sta_text(rows, renamings=both)),
+            abb=("X.ABB", abb_text(abb)),
+            coverage=_coverage({10: {"BILI"}}),
+            days=[10],
+            year=2025,
+        )
+
+    assert [f.detail for f in check(["BILI BILI"])] == [
+        "RINEX on DOY 010 but no line for 'BILI 12363M001'"
+    ]
+    assert check(["BILI 12363M001"]) == []
+
+
+def test_a_day_no_renaming_covers_is_its_own_problem():
+    """Rows match but none overlaps DOY 13: RXOSTA reports the station not
+    listed in TYPE 001, and R2S_GEN's TSTANAM ERROR stops the run."""
+    gap = [RENAMED[0], ("OLDN 99999M001", "2025 01 15 00 00 00", "", "OLDN*")]
+    (f,) = _renamed(["OLDN OLDN", "OLDN 99999M001"], [13], renamings=gap)
+    assert (f.kind, f.blocking) == ("sta_no_rename", True)
+    assert f.detail.startswith("RINEX on DOY 013 but no TYPE 001 row renames OLDN")
+
+
+def test_blank_from_and_to_hold_every_day():
+    assert _renamed(["OLDN 99999M001"], [20], renamings=[("OLDN 99999M001", "", "", "OLDN*")]) == []
+
+
 @NEWLINES
 def test_a_station_with_data_and_no_abb_line_blocks(newline):
     """PHSUP 2026 DOY 230: RXOBV3 stopped with `Station not found in
@@ -750,3 +827,115 @@ def test_an_open_row_then_a_later_single_instant_is_a_plain_overlap():
     assert _kinds(sf.check_sta(sta_text(rows), "X.STA")) == [("sta_overlap", "S01R S01R")]
     closed = [("S01R S01R", "2020 01 01 00 00 00", instant), rows[1]]
     assert _kinds(sf.check_sta(sta_text(closed), "X.STA")) == [("sta_overlap", "S01R S01R")]
+
+
+def test_an_unreadable_date_after_the_row_that_covers_the_day_does_not_matter():
+    """RXOSTA stops at the first row that covers the day, so a later row with a
+    date that does not parse cannot change the name; nor can one whose FROM,
+    which does parse, falls after the day."""
+    later = [RENAMED[0], RENAMED[1], ("OLDN 99999M002", "2030 01 01 00 00 00", "2030 99 99 00 00 00", "OLDN*")]
+    assert _kinds(_renamed(["OLDN OLDN"], [20], renamings=later)) == [("missing_abb", "OLDN")]
+    first = [("OLDN 99999M002", "2030 01 01 00 00 00", "2030 99 99 00 00 00", "OLDN*"), *RENAMED]
+    assert _kinds(_renamed(["OLDN OLDN"], [20], renamings=first)) == [("missing_abb", "OLDN")]
+    assert _renamed(["OLDN 99999M001"], [20], renamings=first) == []
+
+
+def test_without_rxostas_naming_any_listed_name_passes():
+    """A PCF whose RXOBV3 names stations otherwise (STANAM MARKER_NAME, say):
+    the name cannot be told from TYPE 001, so the check falls back."""
+    findings = sf.check_station_files(
+        sta=("X.STA", sta_text(RENAMED_ROWS, renamings=RENAMED)),
+        abb=("X.ABB", abb_text(["OLDN OLDN"])),
+        coverage=_coverage({20: {"OLDN"}}),
+        days=[20],
+        year=2025,
+        rxosta_names=False,
+    )
+    assert findings == []
+
+
+def test_an_empty_type001_section_leaves_every_day_unrenamed():
+    """RXOSTA with no TYPE 001 rows finds no name for any file and, with
+    TSTANAM ERROR, stops on the first: not the fallback of a STA with no
+    section at all."""
+    findings = sf.check_station_files(
+        sta=("X.STA", sta_text(RENAMED_ROWS, type001_rows=True)),
+        abb=("X.ABB", abb_text(["OLDN OLDN"])),
+        coverage=_coverage({20: {"OLDN"}}),
+        days=[20],
+        year=2025,
+    )
+    assert _kinds(findings) == [("sta_no_rename", "OLDN")]
+
+
+def test_a_day_no_renaming_covers_is_reported_without_an_abb():
+    """RXOSTA's stop does not depend on the ABB, so neither does the finding."""
+    gap = [RENAMED[0], ("OLDN 99999M001", "2025 01 15 00 00 00", "", "OLDN*")]
+    (f,) = sf.check_station_files(
+        sta=("X.STA", sta_text(RENAMED_ROWS, renamings=gap)),
+        coverage=_coverage({13: {"OLDN"}}),
+        days=[13],
+        year=2025,
+    )
+    assert (f.file, f.kind, f.blocking) == ("X.STA", "sta_no_rename", True)
+
+
+def test_without_tstanam_error_an_unrenamed_day_needs_the_bare_code():
+    """TSTANAM WARNING: RXOSTA warns and keeps the file's 4-character code,
+    which RXOBABBR then looks up in the ABB."""
+    gap = [RENAMED[0], ("OLDN 99999M001", "2025 01 15 00 00 00", "", "OLDN*")]
+
+    def check(abb):
+        return sf.check_station_files(
+            sta=("X.STA", sta_text(RENAMED_ROWS, renamings=gap)),
+            abb=("X.ABB", abb_text(abb)),
+            coverage=_coverage({13: {"OLDN"}}),
+            days=[13],
+            year=2025,
+            keep_code=True,
+        )
+
+    missing, gap_f = sorted(check(["OLDN OLDN"]), key=lambda f: f.kind)
+    assert missing.kind == "missing_abb" and "no line for 'OLDN'" in missing.detail
+    assert gap_f.kind == "sta_no_rename"
+    assert _kinds(check(["OLDN OLDN", "OLDN"])) == [("sta_no_rename", "OLDN")]
+
+
+def test_type001_is_read_as_d_stacrx_reads_it():
+    """D_STACRX reads TYPE 001 to its first blank line, and the old-name
+    pattern as A16: rows after a stray blank line rename nothing."""
+    text = sta_text(RENAMED_ROWS, renamings=RENAMED)
+    first = renaming_row(*RENAMED[0])
+    cut = text.replace(first + "\n", first + "\n\n", 1)
+    assert [r.name for r in sf.sta_type001_rows(text)] == ["OLDN OLDN", "OLDN 99999M001"]
+    assert [r.name for r in sf.sta_type001_rows(cut)] == ["OLDN OLDN"]
+    long = renaming_row("OLDN OLDN", T0, "", "OLDN*") + "XXXX"
+    assert sf.sta_type001_rows(text.replace(first, long, 1))[0].pattern == "OLDN*"
+
+
+def test_a_step_with_no_station_information_needs_the_bare_code():
+    def check(abb):
+        return sf.check_station_files(
+            sta=("X.STA", sta_text(RENAMED_ROWS, renamings=RENAMED)),
+            abb=("X.ABB", abb_text(abb)),
+            coverage=_coverage({20: {"OLDN"}}),
+            days=[20],
+            year=2025,
+            bare_code=True,
+        )
+
+    (f,) = check(["OLDN 99999M001"])
+    assert f.kind == "missing_abb" and "no line for 'OLDN'" in f.detail
+    assert check(["OLDN 99999M001", "OLDN"]) == []
+
+
+
+def test_a_row_closing_at_23_59_00_still_names_its_last_day():
+    """LUZON.STA closes rows at 23:59:00: the old name holds through that day
+    and the new one is needed from the next."""
+    switch = [
+        ("OLDN OLDN", T0, "2025 01 19 23 59 00", "OLDN*"),
+        ("OLDN 99999M001", "2025 01 20 00 00 00", "", "OLDN*"),
+    ]
+    (f,) = _renamed(["OLDN OLDN"], [19, 20], renamings=switch)
+    assert f.kind == "missing_abb" and "DOY 020 but no line for 'OLDN 99999M001'" in f.detail

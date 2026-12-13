@@ -23,8 +23,10 @@ WHAT IT REPORTS
        absent, or only a header such as `PTAG` for `PTAG 22006M005`); and
        every header whose code is in the STA under a different full name,
        unless the header is another station's name in the CRD.
-  ABB  every STA station with no abbreviation line under its full STA name,
-       from ${V_CRDINF}.ABB (see run_plan.check_station_files_for_pcf).
+  ABB  every station with RINEX in the run whose name has no abbreviation
+       line in ${V_CRDINF}.ABB (see run_plan.check_station_files_for_pcf):
+       the name TYPE 001 renames its marker to on each day, as RXOBV3 does
+       (check_abb_presence), else any of its STA names.
   RINEX  stations with RINEX on a day to be run but absent from the STA, the
        CRD or the BLQ (the BLQ check also says why: after END TABLE,
        indented one column, a name line naming another station, or
@@ -97,7 +99,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .rinex_header_validator import StaRow, sta_type002_rows, windows_overlap
+from .rinex_header_validator import (
+    StaRow,
+    sta_type002_rows,
+    windows_overlap,
+)
 
 if TYPE_CHECKING:
     from pogf_geodetic_suite.qc.completeness import Coverage
@@ -341,6 +347,7 @@ KINDS = (
     "missing_blq",
     "missing_atl",
     "missing_abb",
+    "sta_no_rename",
     "sta_no_window",
     "sta_part_window",
 )
@@ -617,11 +624,119 @@ def check_atl_presence(
     return out
 
 
+@dataclass(frozen=True)
+class Renaming:
+    """One TYPE 001 row: RINEX markers matching ``pattern`` (``ABUY*``) are
+    renamed to ``name`` from ``start`` to ``end``. ``usable`` False: a date
+    column that does not parse, or FROM after TO."""
+
+    line: int
+    name: str
+    pattern: str
+    start: dt.datetime | None
+    end: dt.datetime | None
+    usable: bool
+
+
+def has_type001(content: str) -> bool:
+    """Whether a .STA text has a TYPE 001 section (rows or none), found as
+    D_STACRX's findPatternLoc finds it."""
+    return "TYPE 001" in content
+
+
+def sta_type001_rows(content: str) -> list[Renaming]:
+    """Every TYPE 001 (renaming) data row of a .STA text, in file order, as
+    D_STACRX reads them: from the fifth line below `TYPE 001` (after the
+    dashes, a blank, the column titles and the `****` template) to the first
+    blank line, the old-name pattern as A16 (columns 70-85)."""
+    from .rinex_header_validator import _sta_time
+
+    rows: list[Renaming] = []
+    lines = [raw.rstrip("\r") for raw in content.split("\n")]
+    head = next((i for i, line in enumerate(lines) if "TYPE 001" in line), None)
+    if head is None:
+        return rows
+    for index in range(head + 5, len(lines)):
+        line = lines[index]
+        if not line.strip():
+            break
+        f_raw, t_raw = line[27:46], line[48:67]  # a blank TO is open
+        start, end = _sta_time(f_raw), _sta_time(t_raw)
+        usable = (
+            (start is not None or not f_raw.strip())
+            and (end is not None or not t_raw.strip())
+            and not (start and end and start > end)
+        )
+        rows.append(
+            Renaming(index + 1, line[:16].rstrip(), line[69:85].strip(), start, end, usable)
+        )
+    return rows
+
+
+def wildcard_match(pattern: str, name: str) -> bool:
+    """Bernese's WILDCD: ``*`` any run, ``?`` and ``%`` one character, the rest literal."""
+    rx = "".join(
+        ".*" if ch == "*" else "." if ch in "?%" else re.escape(ch) for ch in pattern.rstrip()
+    )
+    return re.fullmatch(rx, name.rstrip()) is not None
+
+
+# RXOSTA compares a row's window with the RINEX file's data span: a daily file
+# runs from 00:00 to its last epoch, 23:59:30 at the 30 s sampling used here.
+_LAST_EPOCH = dt.timedelta(hours=23, minutes=59, seconds=30)
+_TOL = dt.timedelta(microseconds=100)  # m_time's defaultTimeTol
+
+
+def _rxosta_overlap(a0, a1, b0, b1) -> bool:
+    """m_time's overlapInt for [a0, a1] and [b0, b1]; None ends are open."""
+    lo, hi = dt.datetime(1900, 1, 1), dt.datetime(2200, 1, 1)  # open ends, room for _TOL
+    a0, a1, b0, b1 = a0 or lo, a1 or hi, b0 or lo, b1 or hi
+    return (a1 - _TOL >= b0 and a0 - _TOL <= b0) or (b1 - _TOL >= a0 and b0 - _TOL <= a0)
+
+
+def _renamed_to(code: str, day_start: dt.datetime, renamings: list[Renaming]) -> str | None:
+    """The name RXOBV3 gives the RINEX file of ``code`` for the day starting
+    ``day_start``: "" when no TYPE 001 row renames it, None when that cannot
+    be told (a matching row, before any that covers the day, with a date
+    that does not parse and might cover it).
+
+    As RXOSTA.f90 does it with STANAM FILE_NAME (R2S_GEN's RXOBV3.INP): the
+    station is the first 4 characters of the file name, the code; the first
+    TYPE 001 row in file order whose window overlaps the file's data span and
+    whose old-name pattern matches (WILDCD) gives the name.
+    """
+    day_end = day_start + _LAST_EPOCH
+    matching = [r for r in renamings if r.pattern and wildcard_match(r.pattern, code)]
+    # RXOSTA compares the file's own first and last epochs; a whole day is
+    # assumed here (a file starting late or ending early on a rename day may
+    # take another row: a known limit, docs/SETTLED.md).
+    for r in matching:
+        if r.usable or (r.start is not None and r.end is not None):
+            # Both dates known (FROM after TO included): RXOSTA's comparison.
+            if _rxosta_overlap(day_start, day_end, r.start, r.end):
+                return r.name
+            continue
+        # A date that does not parse: the date that does may still rule the
+        # row out; otherwise RXOSTA could stop here, and the name is unknown.
+        if r.start is not None and r.start - _TOL > day_end:
+            continue
+        if r.end is not None and r.end + _TOL < day_start:
+            continue
+        return None
+    return ""
+
+
 def check_abb_presence(
-    text: str,
+    text: str | None,
     label: str,
     names: Mapping[str, set[str]],
     active_days: Mapping[str, list[int]] | None,
+    renamings: Iterable[Renaming] | None = None,
+    year: int | None = None,
+    *,
+    sta_label: str = "STA",
+    keep_code: bool = False,
+    bare_code: bool = False,
 ) -> list[Finding]:
     """STA stations with no abbreviation line under their full STA name. Blocking.
 
@@ -630,21 +745,84 @@ def check_abb_presence(
     test is check_ref_coverage's: a line that starts with the full name, whose
     16-column name field ends there (name_listed). Reported for stations with
     RINEX in the run, or for every station without a datapool scan.
+
+    Which name, day by day: with ``renamings`` (the TYPE 001 rows of a STA that
+    has the section, possibly none) and ``year``, the name RXOSTA renames each
+    day's RINEX file to (_renamed_to). That name needs a line, so a station
+    renamed before or during the run needs one for its new name, and a listed
+    old name does not pass it. A day no TYPE 001 row renames is its own
+    finding (sta_no_rename, against ``sta_label``): RXOSTA reports "RINEX
+    station name not listed in station info file (type 001)"; TSTANAM ERROR
+    (R2S_GEN) stops the run there and SKIP drops the file, while with
+    ``keep_code`` (a step with WARNING or NO_CHECK) the file keeps its
+    4-character code, so that code needs a line. ``bare_code``: a step with
+    no station information renames nothing, so the code needs a line on
+    every day.
+    Where the name cannot be told (``renamings`` None, a date that does not
+    parse), or without a scan, one listed STA name of the code passes.
+
+    ``text`` None: no ABB was read. Only sta_no_rename is reported, since
+    RXOSTA's stop does not depend on the ABB.
     """
     from pogf_geodetic_suite.qc.completeness import compress_ranges
 
+    listed_cache: dict[str, bool] = {}
+
+    def listed(n: str) -> bool:
+        if text is None:
+            return True  # no ABB to check
+        if n not in listed_cache:
+            listed_cache[n] = name_listed(text, n)
+        return listed_cache[n]
+
     out: list[Finding] = []
     for code in sorted(names):
-        if any(name_listed(text, n) for n in names[code]):
+        if active_days is not None and code not in active_days:
             continue
-        want = " or ".join(f"'{n}'" for n in sorted(names[code]))
-        if active_days is None:
-            why = f"no line for the STA name {want}"
-        elif code in active_days:
-            why = f"RINEX on DOY {compress_ranges(active_days[code])} but no line for {want}"
-        else:
+        any_listed = any(listed(n) for n in names[code])
+        fallback = " or ".join(f"'{n}'" for n in sorted(names[code]))
+        if active_days is None or year is None or renamings is None:
+            if not any_listed:
+                where = (
+                    "no line for the STA name"
+                    if active_days is None
+                    else f"RINEX on DOY {compress_ranges(active_days[code])} but no line for"
+                )
+                out.append(Finding(label, "missing_abb", code, f"{where} {fallback}", True))
             continue
-        out.append(Finding(label, "missing_abb", code, why, True))
+        rows = [r for r in renamings if r.pattern and wildcard_match(r.pattern, code)]
+        missing: dict[str, list[int]] = {}  # what has no line -> its days
+        unrenamed: list[int] = []
+        for d in active_days[code]:
+            name = _renamed_to(code, _day_bounds(year, d)[0], rows)
+            if name is None:
+                if not any_listed:
+                    missing.setdefault(fallback, []).append(d)
+            elif name == "":
+                unrenamed.append(d)
+                if keep_code and not listed(code):
+                    missing.setdefault(f"'{code}'", []).append(d)
+            elif not listed(name):
+                missing.setdefault(f"'{name}'", []).append(d)
+        if missing:
+            parts = [f"DOY {compress_ranges(ds)} but no line for {w}" for w, ds in missing.items()]
+            out.append(Finding(label, "missing_abb", code, "RINEX on " + "; ".join(parts), True))
+        if unrenamed:
+            out.append(
+                Finding(sta_label, "sta_no_rename", code,
+                        f"RINEX on DOY {compress_ranges(unrenamed)} but no TYPE 001 row renames "
+                        f"{code} then: RXOBV3 reports the station not listed (type 001) and, "
+                        "with TSTANAM ERROR, stops", True)
+            )  # fmt: skip
+    if bare_code and text is not None and active_days is not None:
+        for code in sorted(names):
+            if code in active_days and not listed(code):
+                out.append(
+                    Finding(label, "missing_abb", code,
+                            f"RINEX on DOY {compress_ranges(active_days[code])} but no line "
+                            f"for '{code}', the name an RXOBV3 step with no station "
+                            "information keeps", True)
+                )  # fmt: skip
     return out
 
 
@@ -809,8 +987,18 @@ def check_station_files(
     coverage: Coverage | None = None,
     days: Iterable[int] = (),
     year: int | None = None,
+    rxosta_names: bool = True,
+    keep_code: bool = False,
+    bare_code: bool = False,
 ) -> list[Finding]:
     """Every finding for one campaign's files. Each file is ``(label, text)``.
+
+    ``keep_code``, ``bare_code``: see check_abb_presence; run_plan.rxobv3_naming
+    reads them from the PCF's RXOBV3 panels.
+
+    ``rxosta_names`` False: the ABB check does not take each day's name from
+    TYPE 001 (the PCF's RXOBV3 names stations otherwise; run_plan.rxobv3_naming)
+    and passes any listed STA name of a code.
 
     ``crd``/``blq``/``atl``/``abb`` None: that file is not checked (a PCF with
     V_BLQINF or V_ATLINF blank does not use it). ``coverage`` None: the RINEX
@@ -849,8 +1037,24 @@ def check_station_files(
             if f.station not in missing  # reported below, with the same reason
         ]
         out += check_atl_presence(atl[1], atl[0], names, active_days, missing)
-    if abb is not None:
-        out += check_abb_presence(abb[1], abb[0], names, active_days)
+    # TYPE 001 as RXOSTA reads it: None where the name cannot be modelled (the
+    # PCF names stations otherwise, or the STA has no TYPE 001 section, which
+    # D_STACRX refuses with 'missed TYPE 001'; run_plan warns of that).
+    renamings = (
+        sta_type001_rows(sta_text) if rxosta_names and has_type001(sta_text) else None
+    )
+    if abb is not None or renamings is not None:
+        out += check_abb_presence(
+            abb[1] if abb else None,
+            abb[0] if abb else "ABB",
+            names,
+            active_days,
+            renamings,
+            year,
+            sta_label=sta_label,
+            keep_code=keep_code,
+            bare_code=bare_code,
+        )
     if coverage is not None:
         rinex = check_rinex_stations(
             coverage,
@@ -982,6 +1186,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.abb:
         print("ABB: a missing line is a problem, as RXOBV3 with ABBUPD ERROR (R2S_GEN) stops on "
               "it; `bernese-run-year --plan` reads ABBUPD from the PCF")  # fmt: skip
+    if any(f.kind == "sta_no_rename" for f in findings):
+        print("TYPE 001: a day no row renames is a problem, as RXOBV3 with TSTANAM ERROR (R2S_GEN) "
+              "stops on it; `bernese-run-year --plan` reads TSTANAM from the PCF")  # fmt: skip
     blocking = [f for f in findings if f.blocking]
     for f in findings:
         print(f"  {'PROBLEM' if f.blocking else 'WARNING'}: {f}")
