@@ -18,6 +18,14 @@ function What({ x }: { x: BoardItem }) {
   )
 }
 
+// Why nothing in the queue will start, when the worker says so; null when it will.
+function stalled(b: Board): string | null {
+  if (!b.worker_alive) return 'No run worker is running, so nothing waiting here will start until one is.'
+  if (b.worker_state === 'halted') return 'The run worker is halted, so nothing waiting here will start until a person clears the halt.'
+  if (b.worker_state === 'blocked-by-running-bpe') return 'The run worker found a BPE running without the BPE lock, so nothing waiting here will start until it has exited.'
+  return null
+}
+
 function Running({ b }: { b: Board }) {
   const r = b.running
   if (!r) {
@@ -26,6 +34,9 @@ function Running({ b }: { b: Board }) {
   }
   if (r.state === 'starting') {
     return <p><What x={r} /> · taken from the queue, starting.</p>
+  }
+  if (r.state === 'stranded') {
+    return <p><What x={r} /> · taken from the queue by a worker that is no longer running, so nothing is running it.</p>
   }
   return (
     <p>
@@ -51,6 +62,7 @@ export default function RunBoard() {
       <h2 style={{ margin: 0, fontSize: 15 }}>Running now</h2>
       <Running b={b} />
       <h2 style={{ margin: 0, fontSize: 15 }}>Waiting ({b.waiting.length})</h2>
+      {b.waiting.length > 0 && stalled(b) && <div className="banner warn" role="alert">{stalled(b)}</div>}
       {b.waiting.length === 0 ? (
         <p className="muted">Nothing is waiting.</p>
       ) : (

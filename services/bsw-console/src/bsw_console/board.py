@@ -10,8 +10,9 @@ The live run comes from the ledger (status.live_runs), the same place the BPE
 lock pill gets it. Its owner is the ``submitted_by`` the worker tags onto
 run_start; a run_start without it was started from the command line, and its
 ``user`` (the account that ran bernese-run-year) is shown instead. A request
-in active/ whose run has not reached the ledger yet (the worker waiting for the
-BPE lock, or between claiming it and starting) is shown as starting.
+in active/ whose run has not reached the ledger yet (the worker takes the BPE
+lock, then claims, then plans before run_start) is shown as starting, and as
+stranded when no worker holds worker.lock: a file a killed worker left behind.
 
 ESTIMATED FINISH
 From the run's own pace: days finished per second since run_start, applied to
@@ -110,22 +111,30 @@ def _active(q: run_queue.Queue) -> dict | None:
     return None
 
 
-def _running(s: Settings, q: run_queue.Queue, now: float) -> dict | None:
+def _running(s: Settings, q: run_queue.Queue, now: float, worker_alive: bool) -> dict | None:
     active = _active(q)
     runs = status.live_runs(s)
-    run = runs[-1] if runs else None
-    if run is None:
-        if active is None:
-            return None
+    # The worker's own run when it is running one: with another live run in the
+    # ledger too (one on another host reads as live), the last in campaign order
+    # would be a guess.
+    mine = [r for r in runs if active is not None and r["start"].get("request") == active.get("id")]
+    run = mine[-1] if mine else None
+    if run is None and active is not None and (worker_alive or not runs):
+        # Claimed, its run not in the ledger yet. A file left in active/ by a
+        # worker that is gone (killed, the machine restarted) is not starting.
         return {
             **_what(active),
-            "state": "starting",
+            "state": "starting" if worker_alive else "stranded",
             "console": True,
             "started": None,
             "done": 0,
             "total": None,
             "estimated_finish": None,
         }
+    if run is None:
+        run = runs[-1] if runs else None
+    if run is None:
+        return None
     start = run["start"]
     console = "submitted_by" in start
     # The request's MAXSESS when the worker is running this run, else the
@@ -159,7 +168,8 @@ def _running(s: Settings, q: run_queue.Queue, now: float) -> dict | None:
 def board(s: Settings, now: float | None = None) -> dict:
     now = time.time() if now is None else now
     q = actions.queue(s)
-    worker = actions.worker_status(s)["status"]
+    ws = actions.worker_status(s)
+    worker = ws["status"]
     lock = status.lock_status(s)
     max_age = _max_age(worker)
 
@@ -197,13 +207,16 @@ def board(s: Settings, now: float | None = None) -> dict:
     expired.sort(key=lambda x: x["expired"], reverse=True)
 
     return {
-        "running": _running(s, q, now),
+        "running": _running(s, q, now, ws["alive"]),
         # Who holds the BPE lock, for the page to name when nothing above is
         # running: then it is a BPE the service did not start.
         "lock_holder": lock["holder"] if lock["held"] else "",
         "waiting": waiting,
         "expired": expired,
         "max_age_hours": max_age / 3600,
+        # Whether anything will take the waiting requests: no worker, or one
+        # halted or blocked, starts none of them however free gps3 looks.
+        "worker_alive": ws["alive"],
         "worker_state": (worker or {}).get("state"),
         "now": now,
     }

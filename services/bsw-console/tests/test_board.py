@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import dataclasses
 import datetime as dt
+import fcntl
 import json
 import os
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -39,6 +41,14 @@ def s(bsw: Settings, tmp_path: Path) -> Settings:
 
 def _q(s: Settings) -> run_queue.Queue:
     return run_queue.Queue(s.worker_state)
+
+
+@pytest.fixture
+def worker(s: Settings) -> Iterator[None]:
+    """A live worker, as the console sees one: worker.lock held under flock."""
+    with open(_q(s).root / "worker.lock", "a+") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
 
 
 def _request(kind: str = run_queue.START, by: str = "abc", at: dt.datetime | None = None, **f):
@@ -90,6 +100,11 @@ def test_an_idle_machine_has_nothing_running_or_waiting(s: Settings) -> None:
     assert b["signed_in"] is True
     assert (b["running"], b["waiting"], b["expired"], b["lock_holder"]) == (None, [], [], "")
     assert b["max_age_hours"] == 24
+    assert b["worker_alive"] is False  # no worker.lock held in this test
+
+
+def test_a_live_worker_is_reported(s: Settings, worker: None) -> None:
+    assert get(s)["worker_alive"] is True
 
 
 def test_waiting_requests_show_owner_and_expiry_oldest_first(s: Settings) -> None:
@@ -163,11 +178,49 @@ def test_a_command_line_run_names_its_account(s: Settings) -> None:
     assert r["estimated_finish"] is None
 
 
-def test_a_claimed_request_not_yet_in_the_ledger_is_starting(s: Settings) -> None:
+def test_a_claimed_request_not_yet_in_the_ledger_is_starting(s: Settings, worker: None) -> None:
     req = _request(run_queue.REDO)
     (_q(s).active / f"{req['id']}.json").write_text(json.dumps(req))
     r = get(s)["running"]
     assert (r["state"], r["owner"], r["id"], r["days"]) == ("starting", "abc", req["id"], [40, 40])
+
+
+def test_a_request_left_in_active_by_a_dead_worker_is_stranded(s: Settings) -> None:
+    req = _request(run_queue.REDO)
+    (_q(s).active / f"{req['id']}.json").write_text(json.dumps(req))
+    assert get(s)["running"]["state"] == "stranded"
+
+
+def test_the_workers_own_run_is_shown_over_another_live_one(s: Settings, worker: None) -> None:
+    req = _request(maxsess=2)
+    (_q(s).active / f"{req['id']}.json").write_text(json.dumps(req))
+    _live_run(s, time.time() - HOUR, [35, 36], request=req["id"], kind="start",
+              submitted_by="abc", reason="")  # fmt: skip
+    # An earlier year, so later in live_runs' order, with a run another host left open.
+    path = status.ledger_path(s, s.campaign("LUZON"), YEAR - 1)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(
+        {"v": 1, "ts": time.time(), "event": "run_start", "run": "stale", "host": "elsewhere",
+         "pid": 1, "campaign": "LUZON", "year": YEAR - 1, "doys": [1], "banked": [],
+         "user": "finch"}
+    ) + "\n")  # fmt: skip
+    assert [r["run"] for r in status.live_runs(s)][-1] == "stale"
+    r = get(s)["running"]
+    assert (r["run"], r["owner"]) == ("live1", "abc")
+
+
+def test_a_day_put_back_when_the_queue_resumed_is_not_finished(s: Settings) -> None:
+    _live_run(s, time.time() - HOUR, [35])
+    # DOY 036 closed not_run when the queue stopped at an earlier failure, then started again.
+    t = time.time()
+    _append(s, [
+        {"ts": t, "event": "attempt_end", "run": "live1", "doy": 36, "session": "0360",
+         "outcome": "not_run", "seconds": 0.0, "error": "", "note": "not started; resumed"},
+        {"ts": t, "event": "attempt_start", "run": "live1", "doy": 36, "session": "0360"},
+    ])  # fmt: skip
+    (run,) = status.live_runs(s)
+    assert run["finished"] == {35}
+    assert get(s)["running"]["done"] == 1
 
 
 def test_the_lock_pill_still_reads_the_live_run(s: Settings) -> None:

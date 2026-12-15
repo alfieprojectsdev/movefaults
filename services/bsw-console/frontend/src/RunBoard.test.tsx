@@ -5,7 +5,7 @@ import type { Board } from './types'
 const T = 1797170000 // seconds
 
 function board(over: Partial<Board> = {}): Board {
-  return { signed_in: true, running: null, lock_holder: '', waiting: [], expired: [], max_age_hours: 24, worker_state: 'idle', now: T, ...over }
+  return { signed_in: true, running: null, lock_holder: '', waiting: [], expired: [], max_age_hours: 24, worker_alive: true, worker_state: 'idle', now: T, ...over }
 }
 
 async function show(b: Board) {
@@ -65,4 +65,15 @@ it('shows requests that expired this week', async () => {
   await show(board({ expired: [{ ...item, id: 'e1', owner: 'xyz', queued: T - 200000, expired: T - 100000 }] }))
   expect(screen.getByText('Expired in the last 7 days (1)')).toBeTruthy()
   expect(screen.getByText(/None of these ran/)).toBeTruthy()
+})
+
+it('says when no worker will take the waiting requests', async () => {
+  const w = { ...item, id: 'w1', queued: T - 60, expires: T + 86340, past_expiry: false }
+  await show(board({ waiting: [w], worker_state: 'halted' }))
+  expect(screen.getByRole('alert').textContent).toMatch(/halted/)
+})
+
+it('says nothing about the worker when nothing waits', async () => {
+  await show(board({ worker_alive: false }))
+  expect(screen.queryByRole('alert')).toBeNull()
 })

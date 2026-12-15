@@ -37,6 +37,7 @@ export type Board = {
   waiting: (BoardItem & { queued: number | null; expires: number | null; past_expiry: boolean })[]
   expired: (BoardItem & { queued: number | null; expired: number })[]
   max_age_hours: number
+  worker_alive: boolean
   worker_state: string | null
   now: number
 }
