@@ -409,6 +409,34 @@ def flock_held(path: Path, proc_locks: Path = Path("/proc/locks")) -> bool:
     return False
 
 
+def live_runs(s: Settings) -> list[dict]:
+    """The runs whose ledger says they are still going, in campaign and year order.
+
+    Each is the run's summary from ``runs_in`` plus ``campaign``, ``year``, its
+    ``run_start`` entry (``start``) and the days it has finished (``finished``:
+    the day's latest attempt is ok or failed). The latest attempt decides, as in
+    ``ledger.run_status``: a day closed not_run when the queue stopped at an
+    earlier failure is started again when the queue resumes, so it is still to
+    run. Only a year's newest run is looked at: a run started later in the same
+    year ends any earlier one's claim to be live.
+    """
+    out = []
+    for c in s.campaigns:
+        for y in campaign_years(s, c):
+            entries = read_ledger(ledger_path(s, c, y))
+            runs = runs_in(entries)
+            if not runs or runs[0]["state"] not in ("running", "slow", "unknown"):
+                continue
+            r = runs[0]
+            start = next(
+                e for e in entries if e["event"] == "run_start" and e.get("run") == r["run"]
+            )
+            latest = {a.doy: a for a in attempts(entries) if a.run == r["run"]}
+            finished = {d for d, a in latest.items() if a.outcome in ("ok", "failed")}
+            out.append({**r, "campaign": c.name, "year": y, "start": start, "finished": finished})
+    return out
+
+
 def lock_status(s: Settings, proc_locks: Path = Path("/proc/locks")) -> dict:
     """Who holds the BPE lock, read without taking it.
 

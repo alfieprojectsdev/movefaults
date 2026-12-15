@@ -12,6 +12,36 @@ export type Lock = {
   run: { campaign: string; year: number; run: string; doys: number[]; done: number; total: number; started: number } | null
 }
 
+// /api/board: the run board (bsw_console/board.py). Times are epoch seconds.
+export type BoardItem = {
+  id: string | null
+  kind: string | null
+  campaign: string | null
+  year: number | null
+  days: number[]
+  owner: string | null
+  reason: string
+}
+export type Board = {
+  signed_in: boolean
+  running: (BoardItem & {
+    state: string
+    console: boolean
+    run?: string
+    started: number | null
+    done: number
+    total: number | null
+    estimated_finish: number | null
+  }) | null
+  lock_holder: string
+  waiting: (BoardItem & { queued: number | null; expires: number | null; past_expiry: boolean })[]
+  expired: (BoardItem & { queued: number | null; expired: number })[]
+  max_age_hours: number
+  worker_alive: boolean
+  worker_state: string | null
+  now: number
+}
+
 export type RunSummary = {
   run: string
   started: number

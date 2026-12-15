@@ -1,8 +1,9 @@
 # Run board: who is using gps3, until when, and who is waiting
 
-**Status, 2026-12-10: decided, not built.** The decisions are below. Alfie asked for it on
-2026-12-10, after asking whether the BPE lock already covers staff who need
-the machine for a long run.
+**Status, 2026-12-13: part 1 built** (`bsw_console/board.py`, `GET /api/board`, the
+panel at the top of the Run page). Parts 3.1 and 2 are decided, not built. Alfie
+asked for it on 2026-12-10, after asking whether the BPE lock already covers staff
+who need the machine for a long run.
 
 ## The problem
 
@@ -65,6 +66,16 @@ blocks (MAXSESS 6), so the seconds recorded per attempt (median 852 s for
 PHSUP 2026) overstate the wall time per day. The estimate is shown only after
 the first block has finished, is labelled an estimate, and gives a time to
 the hour: a run's busiest days come first, so it errs late.
+
+Replayed over the three longest runs that finished every day (PHPAR 2025, PHSUP
+2023 and 2025, 294 to 358 days, 32 to 37 hours), the estimate at 5% done was 18 to
+28 hours late, and from 25% done on it was within 3 hours of the real end
+(2026-12-13).
+
+The page counts expiry from the worker's default of 24 hours, or from
+`max_age_s` in the worker's `status.json` when it is there; the worker does not
+write that field yet, so `bernese-worker run --max-age-hours` changes the limit
+without the page knowing. Part 3 can add it.
 
 A run started from the command line (`bernese-run-year --run`) has no queue
 request. It shows from the ledger's `run_start` with its `user` field, as

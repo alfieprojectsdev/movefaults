@@ -35,7 +35,17 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import actions, equipment, inventory, outliers, station_tools, stations, status, timeseries
+from . import (
+    actions,
+    board,
+    equipment,
+    inventory,
+    outliers,
+    station_tools,
+    stations,
+    status,
+    timeseries,
+)
 from . import plan as plans
 from .actions import STAGE3_REASON
 from .settings import Settings
@@ -95,26 +105,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def lock() -> dict:
         lk = status.lock_status(s)
         live = None
-        for c in s.campaigns:
-            for y in status.campaign_years(s, c):
-                runs = status.runs_in(status.read_ledger(status.ledger_path(s, c, y)))
-                if runs and runs[0]["state"] in ("running", "slow", "unknown"):
-                    r = runs[0]
-                    done = sum(
-                        1
-                        for a in status.attempts(status.read_ledger(status.ledger_path(s, c, y)))
-                        if a.run == r["run"] and a.outcome
-                    )
-                    live = {
-                        "campaign": c.name,
-                        "year": y,
-                        "run": r["run"],
-                        "doys": [min(r["doys"]), max(r["doys"])] if r["doys"] else [],
-                        "done": done,
-                        "total": len(r["doys"]),
-                        "started": r["started"],
-                    }
+        runs = status.live_runs(s)
+        if runs:
+            r = runs[-1]
+            live = {
+                "campaign": r["campaign"],
+                "year": r["year"],
+                "run": r["run"],
+                "doys": [min(r["doys"]), max(r["doys"])] if r["doys"] else [],
+                # Banked days are not run again: counted out of both, as the run board does.
+                "done": len(r["finished"] - set(r["banked"])),
+                "total": len(set(r["doys"]) - set(r["banked"])),
+                "started": r["started"],
+            }
         return {**lk, "run": live}
+
+    @app.get("/api/board")
+    def run_board(request: Request) -> dict:
+        user = who(request)
+        if not user:
+            return {"signed_in": False}
+        return {"signed_in": True, **board.board(s)}
 
     @app.get("/api/campaigns")
     def campaigns() -> dict:
