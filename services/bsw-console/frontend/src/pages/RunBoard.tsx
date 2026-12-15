@@ -9,6 +9,11 @@ import { When } from './common'
 
 const KIND: Record<string, string> = { start: 'run', run: 'run', preflight: 'preflight', redo: 'redo' }
 
+// Free waiting time left, to the nearest hour, or in minutes under an hour.
+function hours(h: number): string {
+  return h >= 1 ? `about ${Math.round(h)} h` : `${Math.max(1, Math.round(h * 60))} min`
+}
+
 function What({ x }: { x: BoardItem }) {
   const days = x.days.length ? (x.days[0] === x.days[1] ? `DOY ${pad3(x.days[0])}` : `DOY ${pad3(x.days[0])}–${pad3(x.days[1])}`) : ''
   return (
@@ -74,14 +79,16 @@ export default function RunBoard() {
             <li key={x.id ?? ''}>
               <What x={x} /> · queued <When ts={x.queued} /> ·{' '}
               {x.past_expiry
-                ? <strong>past its expiry: dropped, not run, as soon as the current run ends</strong>
-                : <>expires <When ts={x.expires} /> if still waiting</>}
+                ? <strong>past its expiry: dropped, not run, {x.expiry_paused ? 'when gps3 is next free' : "at the worker's next look"}</strong>
+                : x.expiry_paused
+                  ? <>expiry paused while {b.worker_state === 'halted' ? 'the worker is halted' : 'gps3 is busy'}{x.free_hours_left !== null && <>; {hours(x.free_hours_left)} of free time left</>}</>
+                  : <>expires <When ts={x.expires} /> if still waiting</>}
             </li>
           ))}
         </ul>
       )}
       <p className="faint" style={{ fontSize: 12, margin: 0 }}>
-        A request still waiting {b.max_age_hours} hours after it was queued is dropped without being run, even when it waited only because another run held gps3.
+        A request that has waited {b.max_age_hours} hours while gps3 was free is dropped without being run. Time while a run holds gps3 does not count.
       </p>
       {b.expired.length > 0 && (
         <>

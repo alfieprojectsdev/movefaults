@@ -12,7 +12,8 @@ ONE STEP OF THE LOOP (Worker.step)
 1. stop requests are applied first: a stop that waited its turn behind the job
    it was meant to stop would be useless;
 2. the oldest valid run request is chosen (invalid ones are rejected, ones
-   older than max_age expired);
+   that waited longer than max_age expired: busy_log.py says why the time
+   gps3 was busy does not count);
 3. the BPE lock is taken. If someone else holds it the request stays queued
    and the worker tries again next poll;
 4. the request is claimed (queue/ -> active/), run, and finished (-> done/);
@@ -60,7 +61,7 @@ from pathlib import Path
 from types import FrameType
 from typing import IO
 
-from . import bpe_processes, codspp_check, network_check
+from . import bpe_processes, busy_log, codspp_check, network_check
 from . import redo as rd
 from .bpe_knowledge import KnowledgeBase
 from .bpe_lock import BPELock, BPELockHeld
@@ -230,6 +231,8 @@ class Worker:
         self._last_status: tuple[dict, dt.datetime] | None = None  # (body, when written)
         self.halted_path = queue.root / "HALTED"
         self.status_path = queue.root / "status.json"
+        # When the machine was busy: a waiting request does not age meanwhile.
+        self.busy = busy_log.BusyLog(queue.root, tmp_dir=queue.tmp)
         self._fh: IO[str] | None = None
         self._active_id: str | None = None
         self._stop_reason: str | None = None
@@ -266,6 +269,8 @@ class Worker:
             "pid": os.getpid(),
             "host": socket.gethostname(),
             "active": self._active_id,
+            # For the console's run board, which shows when each request expires.
+            "max_age_s": self.max_age_s,
             **fields,
         }
         now = self.clock()
@@ -303,11 +308,17 @@ class Worker:
 
     # --- reading the queue -----------------------------------------------------------------
 
-    def _expired(self, req: dict) -> bool:
+    def _waited(self, req: dict) -> tuple[float, float]:
+        """(seconds since it was submitted, of which the machine was busy)."""
         submitted = dt.datetime.fromisoformat(req["submitted"])
         if submitted.tzinfo is None:
             submitted = submitted.replace(tzinfo=dt.UTC)
-        return (self.clock() - submitted).total_seconds() > self.max_age_s
+        now = self.clock()
+        return (now - submitted).total_seconds(), self.busy.paused_s(submitted, now)
+
+    def _expired(self, req: dict) -> bool:
+        age, busy = self._waited(req)
+        return age - busy > self.max_age_s
 
     def _read(self, path: Path) -> dict | None:
         """A valid, unexpired request from queue/, or None (rejected or expired)."""
@@ -324,9 +335,11 @@ class Worker:
             return None
         if self._expired(req):
             hours = self.max_age_s / 3600
+            age, busy = self._waited(req)
             self.queue.finish(
                 path, req, "expired",
-                f"still queued more than {hours:g} h after it was submitted; not run. "
+                f"waited more than {hours:g} h while gps3 was free ({age / 3600:.1f} h "
+                f"since it was submitted, {busy / 3600:.1f} h of them busy); not run. "
                 "Submit it again if it is still wanted",
             )  # fmt: skip
             return None
@@ -415,19 +428,27 @@ class Worker:
         # Before recovery too: recovery can wait hours on a lock held elsewhere
         # or on an orphan BPE, and a SIGTERM must still end the loop meanwhile.
         if self._signal_reason:
+            self.busy.set(False, self.clock())
             self._status("exiting", reason=self._signal_reason)
             return "exiting"
         if not self.recovered and not self.recover():
             return "recovering"
         self._apply_stops()
         if self._signal_reason:
+            self.busy.set(False, self.clock())
             self._status("exiting", reason=self._signal_reason)
             return "exiting"
         if self.halted_path.exists():
+            # Halted counts as busy: nothing can run until a person clears it,
+            # so the queue does not age meanwhile (Alfie, 2026-12-15).
+            self.busy.set(True, self.clock())
             self._status("halted", reason=self.halted_path.read_text().strip())
             return "halted"
+        # Expiry is decided here (_next), against the busy spans as they stand:
+        # a span still open from the last poll counts up to now.
         nxt = self._next()
         if nxt is None:
+            self.busy.set(False, self.clock())
             self._status("idle")
             return "idle"
         path, req = nxt
@@ -435,19 +456,26 @@ class Worker:
         try:
             lock.__enter__()
         except BPELockHeld as exc:
+            self.busy.set(True, self.clock())
             self._status("waiting-for-bpe-lock", next=req["id"], holder=str(exc))
             return "waiting"
         try:
             if self._orphans(f"next request {req['id']}"):
+                self.busy.set(True, self.clock())
                 return "blocked"
             if self._signal_reason:  # arrived while choosing: leave the request queued
+                self.busy.set(False, self.clock())
                 self._status("exiting", reason=self._signal_reason)
                 return "exiting"
             try:
                 active = self.queue.claim(path)
             except FileNotFoundError:
                 return "idle"  # cancelled between choosing and claiming
-            self._run(active, req)
+            self.busy.set(True, self.clock())
+            try:
+                self._run(active, req)
+            finally:
+                self.busy.set(False, self.clock())
         finally:
             lock.__exit__()
         return "ran"
@@ -650,10 +678,12 @@ class Worker:
         try:
             lock.__enter__()
         except BPELockHeld as exc:
+            self.busy.set(True, self.clock())
             self._status("waiting-for-bpe-lock", reason="crash recovery", holder=str(exc))
             return False
         try:
             if self._orphans("crash recovery"):
+                self.busy.set(True, self.clock())
                 return False
             for path in files:
                 self._recover_one(path)
