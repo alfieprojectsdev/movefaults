@@ -3,6 +3,7 @@ import { duration, jumpTargets, post, resolveAt, rowKind, type RowKind, useApi, 
 import { href } from '../route'
 import type { RunDetail } from '../types'
 import { Failed, JumpBar, Loading, scrollToId, When } from './common'
+import RunBoard from './RunBoard'
 
 const MARK: Record<string, string> = { done: '✓', failed: '✕', running: '●', wait: '' }
 type Filter = 'all' | Exclude<RowKind, 'other'>
@@ -41,6 +42,7 @@ export default function Run({ campaign, year, run, at }: { campaign: string; yea
     return (
       <>
         <h1>Runs · {campaign} {year}</h1>
+        <RunBoard />
         <p className="muted">The service has no run recorded for {campaign} {year}. Runs started through scripts/ before the cutover are not in its record.</p>
       </>
     )
@@ -109,6 +111,7 @@ export default function Run({ campaign, year, run, at }: { campaign: string; yea
           {live && <button type="button" className="btn2" onClick={stop}>Stop after the current block</button>}
         </div>
       </div>
+      <RunBoard />
       {stopMsg && <div className="banner idle" role="status">{stopMsg.off && <span className="stub">not enabled yet</span>} {stopMsg.text}</div>}
       {r.state === 'halted' && (
         <div className="banner warn" role="alert">

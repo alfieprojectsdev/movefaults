@@ -15,6 +15,9 @@
   "path": "/srv/bsw/bpe.lock",
   "run": null
  },
+ "/api/board": {
+  "signed_in": false
+ },
  "/api/campaigns": {
   "campaigns": [
    {

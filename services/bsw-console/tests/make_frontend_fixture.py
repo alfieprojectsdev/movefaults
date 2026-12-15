@@ -26,6 +26,7 @@ OUT = HERE.parent / "frontend" / "src" / "__fixtures__" / "api.json"
 URLS = [
     "/api/session",
     "/api/lock",
+    "/api/board",
     "/api/campaigns",
     "/api/campaigns/LUZON/years/2025/days",
     "/api/campaigns/LUZON/years/2025/runs",
