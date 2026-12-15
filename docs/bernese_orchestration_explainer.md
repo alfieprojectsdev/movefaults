@@ -6,9 +6,11 @@ needs a person, and what we need from you.
 
 Where things stand:
 
-- **Production Bernese runs go through the processing service on gps3** since
-  4 November 2026. The first production run was LUZON January 2026: 31 of 31
-  days, in 53 minutes.
+- **Migration of daily processing to Bernese 5.4 on gps3 is in progress.**
+  Since 4 November 2026 the Bernese 5.4 runs on gps3 go through the processing
+  service, with a browser-based processing console. The first was LUZON January
+  2026: 31 of 31 days, in 53 minutes. **The 2026 velocities are from the
+  processing team's BSW 5.2 results.**
 - **PHREF 2025 has been reprocessed through it**, all 360 planned days. Its
   positions differ from the ones it replaced, by 0.02 mm on a typical day and
   by 40.5 mm at most. **The cause is the Bernese programs replaced in September**,
@@ -16,17 +18,26 @@ Where things stand:
   horizontally and 0.04 mm/yr in Up, and by 0.61 mm/yr at most.
 - **2025 has been run on the same station-days as the 5.2 run on gps2**
   (PHPAR, 365 of 365 days), and a larger network with every file on hand
-  (PHSUP) has daily solutions for 2023, 2024 and 2025. The comparison is in
-  `docs/phpar_2025_parity_results.md`.
+  (PHSUP) has daily solutions for 2023, 2024 and 2025, and for 2026 up to
+  DOY 296. The comparison is in `docs/phpar_2025_parity_results.md`.
 - Orbits, clocks and the other daily products are fetched every night. Staging
   a campaign, ocean loading and most checks of results are still done with the
   scripts in `scripts/`.
 - A browser console on gps3 shows the processing to anyone with a login. Its
   Start, Stop and Redo buttons work only for the people the maintainer names as
-  operators. On 27 November 2026 nobody is named yet, so the buttons are
+  operators. On 15 December 2026 nobody is named yet, so the buttons are
   switched off. How to use the console, step by step, is in the work
   instruction for the BSW 5.4 console, which the maintainer hands out. An
   earlier draft is in `docs/bsw_console_work_instruction.md`.
+- **Since 27 November 2026:** a run is refused before the BPE starts when a
+  station's name has no line in the abbreviation file where RXOBV3 stops on it,
+  or when its ocean loading block is named so that Bernese would not read it.
+  Two more errors are in the known-errors list (GPSEST's negative degrees of
+  freedom; MPRXTR's observation files marked for deletion). Daejeon is fetched
+  as DAE2 from 2026 DOY 230, when it replaced DAEJ. `rinex-convert` turns raw
+  Trimble and Leica files into daily RINEX 2, each day's date checked against
+  the satellites' own ephemerides. A run board, showing who is using gps3,
+  until when, and who is waiting, is built but not yet on the live console.
 
 ---
 
@@ -136,7 +147,7 @@ recorded anywhere. They lived in a panel file that has since been overwritten.
 On gps3 two things are recorded.
 
 The settings can be checked. Since 6 November 2026 this repository holds a copy
-of the driver scripts, the production PCFs (LUZON_DLY, PHREF_DLY, PHDEN_DLY and
+of the driver scripts, the PCFs gps3's runs use (LUZON_DLY, PHREF_DLY, PHDEN_DLY and
 others) and the two panels we changed (`config/bernese/gpsuser/`). Runs read the
 files on gps3, not this copy, and changes from before that date are not in the
 commit history, so that history alone does not answer "which settings were
@@ -201,21 +212,35 @@ What we have measured on gps3, the Dell R740:
 - Run several days at once, LUZON January 2026 took **53 minutes for 31 days**,
   with 23 to 25 stations a day.
 
-The processing lead reprocessed the full 2025 PH network on one of the Windows
-servers, and it took **several weeks**. That gap is worth understanding rather
-than celebrating, because the runs are **not the same job**:
+The same network size on both servers, measured on 15 December 2026:
 
-- That run processed the national network; LUZON and PHREF are smaller.
+| | BSW 5.2 on gps2 | BSW 5.4 on gps3 |
+|---|---|---|
+| A full year | 12 to 16 days (2025: 363 days in 381 h; 2024: 366 days in 300 h) | about 1.5 days (PHPAR 2025: 358 days in 36.7 h; PHSUP 2023: 346 days in 32.0 h) |
+| One day | about 40 to 60 min | 10 to 14 min on its own (80 single-day redos, 74 to 92 stations); about 35 min each in a full-year run, where six share the machine |
+| Days at a time | one | six, in blocks of 12 (a block takes about 70 min) |
+| Stations a day | 87 to 95 (the weekly solutions) | 79 to 93 |
+
+The gps2 times come from when each day's Helmert check file was written
+(`HLM*.LST` in `CAMPAIGN52/PHIVOLCS/SOL`), read without changing anything; gps2
+runs one day after another, so the gap between two files is one day's time. The
+gps3 times come from the run records.
+
+**gps3 is faster on both counts**: a day on its own takes a fifth to a third of
+gps2's time, and running six at once roughly doubles the days done per hour
+again. But the runs are **not the same job**:
+
 - That run used the full production PCF including `FTP_DWLD`, which fetches
   products over the network for every session; ours read products staged
   beforehand.
 - That run produced weekly and monthly combinations (`ADD_WK`, `ADD_MON`); ours
   do not.
-- That run was attended, in working hours, on Windows; ours run on Linux,
-  overnight if need be.
+- The two use different Bernese versions (5.2 and 5.4), reference frames (IGS14
+  and IGS20) and machines: Windows on gps2, Linux on gps3.
 
-So the right conclusion is **"this looks very promising and we should measure
-it properly"**, not "we are twenty times faster". A like-for-like run (same
+So the right conclusion is **"a year in days instead of weeks"**, not
+"Bernese 5.4 is ten times faster": the machine, the settings and running days
+in parallel all count, and these numbers do not separate them. A like-for-like run (same
 station set, same PCF, same products) is the honest way to find the real
 number. Half of it has now been done. PHPAR ran 2025 on exactly the
 station-days of the 5.2 run copied from gps2: 32,546 of them, a median of 89
@@ -284,7 +309,7 @@ tested next. Five sessions, each in its own campaign, finished in 16 minutes 51
 seconds. The evidence that this gives the same answer comes from a later test
 on PHREF 2025: DOY 094, 096 and 098, run one at a time, came out identical,
 coordinates included, to the same days run six at a time. That is three days,
-not a whole year. It is how production runs now: each day in its own working
+not a whole year. It is how gps3's runs work now: each day in its own working
 campaign (for example `LZY250360`), several at a time.
 
 This stays written up because a failed test that gets recorded is worth more
@@ -612,7 +637,7 @@ changes go into the reference files the campaigns read, in `${D}/REF54`.
 | | With the Bernese menu | With orchestration on gps3 | Status |
 |---|---|---|---|
 | Machine time per day | about 2 h attended (T420) | 5 min 33 s unattended for one LUZON day | measured |
-| A month of processing | weeks of attended work | 53 min for LUZON January 2026, several days at once | in production since 4 November 2026 |
+| A month of processing | weeks of attended work | 53 min for LUZON January 2026, several days at once | migration in progress; the service runs gps3's Bernese 5.4 work since 4 November 2026 |
 | Starting a run | the RUNBPE panels, at the machine | the console's Plan page, from any office PC | operators only; the maintainer sets who, and nobody is set yet |
 | Knowing how a run went | keep a window open | an email to whoever started it, at the start, every 6 hours and at the end | built; an operator needs an address on file |
 | Products | downloaded by hand, mirror by mirror | fetched every night | in use |
