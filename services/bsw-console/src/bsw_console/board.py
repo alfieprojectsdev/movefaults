@@ -111,6 +111,19 @@ def _active(q: run_queue.Queue) -> dict | None:
     return None
 
 
+def _ran(s: Settings, req: dict) -> bool:
+    """Whether the request's run is already in its year's ledger (it has a run_start)."""
+    try:
+        c = s.campaign(str(req.get("campaign")))
+    except KeyError:
+        return False
+    year = req.get("year")
+    if not isinstance(year, int):
+        return False
+    entries = status.read_ledger(status.ledger_path(s, c, year))
+    return any(e["event"] == "run_start" and e.get("request") == req.get("id") for e in entries)
+
+
 def _running(s: Settings, q: run_queue.Queue, now: float, worker_alive: bool) -> dict | None:
     active = _active(q)
     runs = status.live_runs(s)
@@ -122,9 +135,17 @@ def _running(s: Settings, q: run_queue.Queue, now: float, worker_alive: bool) ->
     if run is None and active is not None and (worker_alive or not runs):
         # Claimed, its run not in the ledger yet. A file left in active/ by a
         # worker that is gone (killed, the machine restarted) is not starting.
+        # One whose run has already ended is the worker running its post-run
+        # checks and recording the outcome: finishing, not starting.
+        if not worker_alive:
+            state = "stranded"
+        elif _ran(s, active):
+            state = "finishing"
+        else:
+            state = "starting"
         return {
             **_what(active),
-            "state": "starting" if worker_alive else "stranded",
+            "state": state,
             "console": True,
             "started": None,
             "done": 0,

@@ -35,6 +35,9 @@ function Running({ b }: { b: Board }) {
   if (r.state === 'starting') {
     return <p><What x={r} /> · taken from the queue, starting.</p>
   }
+  if (r.state === 'finishing') {
+    return <p><What x={r} /> · its run has ended; the worker is running the checks after it and recording the outcome.</p>
+  }
   if (r.state === 'stranded') {
     return <p><What x={r} /> · taken from the queue by a worker that is no longer running, so nothing is running it.</p>
   }

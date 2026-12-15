@@ -113,8 +113,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "year": r["year"],
                 "run": r["run"],
                 "doys": [min(r["doys"]), max(r["doys"])] if r["doys"] else [],
-                "done": len(r["finished"]),
-                "total": len(r["doys"]),
+                # Banked days are not run again: counted out of both, as the run board does.
+                "done": len(r["finished"] - set(r["banked"])),
+                "total": len(set(r["doys"]) - set(r["banked"])),
                 "started": r["started"],
             }
         return {**lk, "run": live}

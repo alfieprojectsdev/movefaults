@@ -185,6 +185,17 @@ def test_a_claimed_request_not_yet_in_the_ledger_is_starting(s: Settings, worker
     assert (r["state"], r["owner"], r["id"], r["days"]) == ("starting", "abc", req["id"], [40, 40])
 
 
+def test_a_claimed_request_whose_run_has_ended_is_finishing(s: Settings, worker: None) -> None:
+    # Between run_end and finish(): the worker runs the post-run checks.
+    req = _request()
+    (_q(s).active / f"{req['id']}.json").write_text(json.dumps(req))
+    _live_run(s, time.time() - HOUR, [35, 36, 37, 38], request=req["id"], kind="start",
+              submitted_by="abc", reason="")  # fmt: skip
+    _append(s, [{"ts": time.time(), "event": "run_end", "run": "live1"}])
+    assert status.live_runs(s) == []
+    assert get(s)["running"]["state"] == "finishing"
+
+
 def test_a_request_left_in_active_by_a_dead_worker_is_stranded(s: Settings) -> None:
     req = _request(run_queue.REDO)
     (_q(s).active / f"{req['id']}.json").write_text(json.dumps(req))
@@ -227,6 +238,20 @@ def test_the_lock_pill_still_reads_the_live_run(s: Settings) -> None:
     _live_run(s, time.time() - HOUR, [35, 36])
     run = TestClient(create_app(s)).get("/api/lock").json()["run"]
     assert (run["run"], run["doys"], run["done"], run["total"]) == ("live1", [35, 38], 2, 4)
+
+
+def test_the_lock_pill_counts_banked_days_out_as_the_board_does(s: Settings) -> None:
+    _live_run(s, time.time() - HOUR, [35])
+    path = status.ledger_path(s, s.campaign("LUZON"), YEAR)
+    rows = [json.loads(x) for x in path.read_text().splitlines()]
+    for r in rows:
+        if r["event"] == "run_start" and r.get("run") == "live1":
+            r["banked"] = [37, 38]
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    run = TestClient(create_app(s)).get("/api/lock").json()["run"]
+    assert (run["done"], run["total"]) == (1, 2)
+    r = get(s)["running"]
+    assert (r["done"], r["total"]) == (1, 2)
 
 
 @pytest.mark.parametrize(
