@@ -221,6 +221,8 @@ def board(s: Settings, now: float | None = None) -> dict:
             req = _read(p)
             if req is None or req.get("outcome") != "expired":
                 continue
+            if req.get("kind") not in run_queue.RUN_KINDS:
+                continue  # an expired stop stopped nothing: there is nothing to queue again
             fin = _ts(req.get("finished"))
             if fin is None or fin < now - EXPIRED_SHOWN_S:
                 continue

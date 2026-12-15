@@ -152,6 +152,9 @@ def test_requests_expired_in_the_last_week_are_shown_newest_first(s: Settings) -
     b = _done(s, _request(), "expired", now - dt.timedelta(hours=3))
     _done(s, _request(), "expired", now - dt.timedelta(days=8))
     _done(s, _request(), "ok", now - dt.timedelta(hours=1))
+    # A stop request expires too (the worker reads stops through the same
+    # check), but it is not a run that was dropped and could be queued again.
+    _done(s, run_queue.make_request(run_queue.STOP, "abc"), "expired", now - dt.timedelta(hours=1))
     e = get(s)["expired"]
     assert [x["id"] for x in e] == [b.stem, a.stem]
     assert e[1]["owner"] == "xyz"
