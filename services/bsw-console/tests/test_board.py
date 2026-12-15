@@ -16,7 +16,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from bernese_workflow import run_queue
+from bernese_workflow import busy_log, run_queue
 from bsw_console import board, status
 from bsw_console.main import create_app
 from bsw_console.settings import Settings
@@ -119,8 +119,8 @@ def test_waiting_requests_show_owner_and_expiry_oldest_first(s: Settings) -> Non
         "xyz", "redo", [40, 40], "ISAB re-dated",
     )  # fmt: skip
     assert w[0]["expires"] == pytest.approx(w[0]["queued"] + 24 * HOUR)
-    # Past its 24 h behind a run, but still in queue/: the worker drops it when the run ends.
-    assert w[0]["past_expiry"] is True
+    # 30 h of free time and still in queue/: the worker drops it at its next look.
+    assert w[0]["past_expiry"] is True and w[0]["expiry_paused"] is False
     assert w[1]["past_expiry"] is False and w[1]["days"] == [35, 60]
 
 
@@ -137,6 +137,36 @@ def test_a_max_age_in_status_json_is_used(s: Settings) -> None:
     assert b["max_age_hours"] == 48 and b["worker_state"] == "idle"
     (w,) = b["waiting"]
     assert w["expires"] == pytest.approx(w["queued"] + 48 * HOUR)
+
+
+def _busy(s: Settings, spans: list[tuple[dt.datetime, dt.datetime]], open_at=None) -> None:
+    (_q(s).root / busy_log.BUSY_FILE).write_text(json.dumps({
+        "spans": [[a.isoformat(), b.isoformat()] for a, b in spans],
+        "open": open_at.isoformat() if open_at else None,
+    }))  # fmt: skip
+
+
+def test_time_gps3_was_busy_does_not_count_towards_expiry(s: Settings) -> None:
+    """Read from the worker's busy.json, as the worker reads it: a request
+    30 h old that spent 10 h of it behind a run has 4 h of free time left."""
+    now = dt.datetime.now(dt.UTC)
+    req = _request(at=now - dt.timedelta(hours=30))
+    _q(s).submit(req)
+    _busy(s, [(now - dt.timedelta(hours=20), now - dt.timedelta(hours=10))])
+    (w,) = get(s)["waiting"]
+    assert w["past_expiry"] is False and w["expiry_paused"] is False
+    assert w["free_hours_left"] == pytest.approx(4, abs=0.01)
+    assert w["expires"] == pytest.approx(time.time() + 4 * HOUR, abs=60)
+
+
+def test_while_gps3_is_busy_expiry_is_paused(s: Settings) -> None:
+    now = dt.datetime.now(dt.UTC)
+    _q(s).submit(_request(at=now - dt.timedelta(hours=30)))
+    _busy(s, [], open_at=now - dt.timedelta(hours=12))  # busy for the last 12 h, and still
+    (w,) = get(s)["waiting"]
+    assert w["expiry_paused"] is True and w["expires"] is None
+    assert w["free_hours_left"] == pytest.approx(6, abs=0.01)
+    assert w["past_expiry"] is False
 
 
 def _done(s: Settings, req: dict, outcome: str, finished: dt.datetime) -> Path:

@@ -1,7 +1,8 @@
 # Run board: who is using gps3, until when, and who is waiting
 
-**Status, 2026-12-13: part 1 built** (`bsw_console/board.py`, `GET /api/board`, the
-panel at the top of the Run page). Parts 3.1 and 2 are decided, not built. Alfie
+**Status, 2026-12-15: parts 1 and 3.1 built** (`bsw_console/board.py`, `GET /api/board`,
+the panel at the top of the Run page; the expiry pause in `bernese_workflow/busy_log.py`
+and `run_worker.py`). Part 2 is decided, not built. Alfie
 asked for it on 2026-12-10, after asking whether the BPE lock already covers staff
 who need the machine for a long run.
 
@@ -72,10 +73,11 @@ Replayed over the three longest runs that finished every day (PHPAR 2025, PHSUP
 28 hours late, and from 25% done on it was within 3 hours of the real end
 (2026-12-13).
 
-The page counts expiry from the worker's default of 24 hours, or from
-`max_age_s` in the worker's `status.json` when it is there; the worker does not
-write that field yet, so `bernese-worker run --max-age-hours` changes the limit
-without the page knowing. Part 3 can add it.
+The page counts expiry as the worker does (part 3.1): the limit is `max_age_s`
+from the worker's `status.json` (24 hours before the worker wrote it), and only
+time gps3 was free counts, from the busy spans the worker records in `busy.json`.
+While gps3 is busy, or the worker is halted (which also counts as busy), each
+request shows "expiry paused" with the free time it has left.
 
 A run started from the command line (`bernese-run-year --run`) has no queue
 request. It shows from the ledger's `run_start` with its `user` field, as

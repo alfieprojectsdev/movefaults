@@ -50,15 +50,36 @@ it('names a BPE lock holder the service did not start', async () => {
 it('lists waiting requests with their expiry, and one past it', async () => {
   await show(board({
     waiting: [
-      { ...item, id: 'w1', kind: 'redo', owner: 'xyz', days: [40, 40], queued: T - 90000, expires: T - 3600, past_expiry: true },
-      { ...item, id: 'w2', queued: T - 60, expires: T + 86340, past_expiry: false },
+      { ...item, id: 'w1', kind: 'redo', owner: 'xyz', days: [40, 40], queued: T - 90000, expires: T - 3600, expiry_paused: false, free_hours_left: -1, past_expiry: true },
+      { ...item, id: 'w2', queued: T - 60, expires: T + 86340, expiry_paused: false, free_hours_left: 23.98, past_expiry: false },
     ],
   }))
   expect(screen.getByText('Waiting (2)')).toBeTruthy()
   const [first, second] = screen.getAllByRole('listitem')
   expect(first.textContent).toMatch(/xyz · redo PHSUP 2025 DOY 040 /)
-  expect(first.textContent).toMatch(/past its expiry/)
+  expect(first.textContent).toMatch(/past its expiry: dropped, not run, at the worker's next look/)
   expect(second.textContent).toMatch(/expires .* if still waiting/)
+})
+
+it('says a waiting request is not ageing while gps3 is busy', async () => {
+  await show(board({
+    waiting: [
+      { ...item, id: 'w1', queued: T - 100000, expires: null, expiry_paused: true, free_hours_left: 20.6, past_expiry: false },
+      { ...item, id: 'w2', queued: T - 200000, expires: null, expiry_paused: true, free_hours_left: 0.25, past_expiry: false },
+      { ...item, id: 'w3', queued: T - 300000, expires: null, expiry_paused: true, free_hours_left: -2, past_expiry: true },
+    ],
+  }))
+  const [a, b, c] = screen.getAllByRole('listitem')
+  expect(a.textContent).toMatch(/expiry paused while gps3 is busy; about 21 h of free time left/)
+  expect(b.textContent).toMatch(/15 min of free time left/)
+  expect(c.textContent).toMatch(/past its expiry: dropped, not run, when gps3 is next free/)
+  expect(screen.getByText(/Time while a run holds gps3 does not count/)).toBeTruthy()
+})
+
+it('says the expiry is paused because the worker is halted', async () => {
+  const w = { ...item, id: 'w1', queued: T - 100000, expires: null, expiry_paused: true, free_hours_left: 20, past_expiry: false }
+  await show(board({ waiting: [w], worker_state: 'halted' }))
+  expect(screen.getByRole('listitem').textContent).toMatch(/expiry paused while the worker is halted/)
 })
 
 it('shows requests that expired this week', async () => {
@@ -68,7 +89,7 @@ it('shows requests that expired this week', async () => {
 })
 
 it('says when no worker will take the waiting requests', async () => {
-  const w = { ...item, id: 'w1', queued: T - 60, expires: T + 86340, past_expiry: false }
+  const w = { ...item, id: 'w1', queued: T - 60, expires: T + 86340, expiry_paused: false, free_hours_left: 23.98, past_expiry: false }
   await show(board({ waiting: [w], worker_state: 'halted' }))
   expect(screen.getByRole('alert').textContent).toMatch(/halted/)
 })

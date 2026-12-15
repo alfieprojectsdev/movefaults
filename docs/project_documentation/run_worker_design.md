@@ -229,13 +229,19 @@ waits, and nothing new is claimed until it has run):
 | `redo`, manifest `restored` | the restore finished; records `failed` |
 | `redo`, manifest `restore-failed` | records `restore-failed` and writes `HALTED` |
 
-**Stale requests.** A request still in `queue/` when it is more than
-`--max-age-hours` old (default 24) is moved to `done/` as `expired` instead of
-run. A start somebody pressed yesterday, while the worker was down, should not
-begin today without them knowing. The age counts from submission whatever the
-request was waiting for, so a request queued behind a long run expires too: a
-whole PHREF year takes about 14 hours, which is inside the default but not by
-much. Raise the limit if longer runs become normal. Files left in `tmp/` by a submitter that
+**Stale requests.** A request still in `queue/` after waiting more than
+`--max-age-hours` (default 24) **while gps3 was free** is moved to `done/` as
+`expired` instead of run. A start somebody pressed yesterday, while the worker
+was down, should not begin today without them knowing. Time the machine was busy
+does not count: the worker running a request, the BPE lock held by someone else,
+a BPE running without the lock, or the worker halted (Alfie, 2026-12-15: nothing
+runs until a person clears `HALTED`, so the queue should not age meanwhile). The worker records those spans in
+`busy.json` (`busy_log.py`), and the console's run board reads the same file.
+Until 2026-12 the age counted from submission whatever the request waited for,
+and 62 PHSUP 2023 redos expired behind the 2023 year run in November. Idle and a
+stopped worker are not busy; a worker that dies while busy leaves
+its span open, so the time it was down counts as busy (later expiry, never
+earlier). `status.json` carries `max_age_s`. Files left in `tmp/` by a submitter that
 died mid-write are not requests and are ignored; the worker removes them once
 they are an hour old.
 

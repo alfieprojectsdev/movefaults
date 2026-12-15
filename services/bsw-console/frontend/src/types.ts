@@ -34,7 +34,7 @@ export type Board = {
     estimated_finish: number | null
   }) | null
   lock_holder: string
-  waiting: (BoardItem & { queued: number | null; expires: number | null; past_expiry: boolean })[]
+  waiting: (BoardItem & { queued: number | null; expires: number | null; expiry_paused: boolean; free_hours_left: number | null; past_expiry: boolean })[]
   expired: (BoardItem & { queued: number | null; expired: number })[]
   max_age_hours: number
   worker_alive: boolean

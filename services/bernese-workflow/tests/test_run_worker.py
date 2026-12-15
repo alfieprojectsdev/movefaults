@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
-from bernese_workflow import bpe_processes
+from bernese_workflow import bpe_processes, busy_log
 from bernese_workflow import redo as rd
 from bernese_workflow.backends import SessionsResult, repr_campaign_name
 from bernese_workflow.bpe_lock import BPELock, BPELockHeld
@@ -1178,3 +1178,120 @@ def test_a_redo_reports_the_network_check_for_its_day(env: Env) -> None:
     rec = env.done(req)
     assert rec["outcome"] == "ok", rec["detail"]
     assert "network check: none of 1 day could be checked" in rec["detail"]
+
+
+# --- expiry pauses while gps3 is busy (run board part 3.1) ---------------------------------
+
+
+def test_a_request_does_not_expire_while_another_run_holds_the_bpe_lock(env: Env) -> None:
+    """November 2026: 62 redos expired behind a year run. Waiting on the lock is
+    not a day of free machine time, so it does not count towards max_age."""
+    t0 = dt.datetime(2026, 11, 4, 12, 0, tzinfo=dt.UTC)
+    now = [t0]
+    req = env.submit(START, at=t0, **{"from": 1, "to": 1})
+    with env.worker(clock=lambda: now[0]) as w:
+        with BPELock(env.lock_path, purpose="someone's year run"):
+            now[0] = t0 + dt.timedelta(minutes=1)
+            assert w.step() == "waiting"
+            now[0] = t0 + dt.timedelta(hours=30)
+            assert w.step() == "waiting"  # 30 h old, 1 min of it free: still queued
+        assert w.step() == "ran"
+    assert env.done(req)["outcome"] == "ok"
+
+
+def test_a_request_does_not_expire_behind_the_workers_own_long_run(env: Env) -> None:
+    t0 = dt.datetime(2026, 11, 4, 12, 0, tzinfo=dt.UTC)
+    now = [t0]
+    first = env.submit(START, at=t0, **{"from": 1, "to": 1})
+    second = env.submit(START, at=t0 + dt.timedelta(minutes=1), **{"from": 2, "to": 2})
+    inner = env.bsw.run_sessions
+
+    def slow(*a, **kw):  # the first run takes 30 hours
+        now[0] += dt.timedelta(hours=30)
+        return inner(*a, **kw)
+
+    env.bsw.run_sessions = slow
+    with env.worker(clock=lambda: now[0]) as w:
+        assert w.step() == "ran"
+        assert w.step() == "ran"
+    assert env.done(first)["outcome"] == "ok"
+    assert env.done(second)["outcome"] == "ok"
+
+
+def test_free_time_still_counts(env: Env) -> None:
+    """The limit keeps its meaning: a request nobody acted on through a day of
+    free machine time expires. A worker that has stopped is not busy."""
+    t0 = dt.datetime(2026, 11, 4, 12, 0, tzinfo=dt.UTC)
+    now = [t0]
+    req = env.submit(START, at=t0, **{"from": 1, "to": 1})
+    with env.worker(clock=lambda: now[0]) as w:
+        with BPELock(env.lock_path, purpose="someone else"):
+            now[0] = t0 + dt.timedelta(minutes=1)
+            assert w.step() == "waiting"
+            now[0] = t0 + dt.timedelta(hours=2)
+            w.request_exit("SIGTERM")
+            assert w.step() == "exiting"  # closes the busy span at 2 h
+    now[0] = t0 + dt.timedelta(hours=27)  # 27 h old, about 2 h busy: 25 h free
+    with env.worker(clock=lambda: now[0]) as w:
+        assert w.step() == "idle"
+    rec = env.done(req)
+    assert rec["outcome"] == "expired"
+    assert "while gps3 was free" in rec["detail"]
+    assert env.bsw.calls == []
+
+
+def test_a_halt_counts_as_busy(env: Env) -> None:
+    """Nothing runs until a person clears HALTED, so the queue does not age."""
+    t0 = dt.datetime(2026, 11, 4, 12, 0, tzinfo=dt.UTC)
+    now = [t0]
+    req = env.submit(START, at=t0, **{"from": 1, "to": 1})
+    halted = env.queue.root / "HALTED"
+    with env.worker(clock=lambda: now[0]) as w:
+        halted.write_text("restore failed\n")
+        now[0] = t0 + dt.timedelta(minutes=1)
+        assert w.step() == "halted"
+        now[0] = t0 + dt.timedelta(hours=48)  # halted for two days
+        halted.unlink()
+        assert w.step() == "ran"
+    assert env.done(req)["outcome"] == "ok"
+
+
+def test_the_busy_record_outlives_the_worker(env: Env) -> None:
+    """A worker that dies while busy leaves the span open; the next one closes
+    it, so the time it was down counts as busy: later expiry, never earlier."""
+    t0 = dt.datetime(2026, 11, 4, 12, 0, tzinfo=dt.UTC)
+    now = [t0]
+    req = env.submit(START, at=t0, **{"from": 1, "to": 1})
+    with BPELock(env.lock_path, purpose="someone else"):
+        with env.worker(clock=lambda: now[0]) as w:
+            now[0] = t0 + dt.timedelta(minutes=1)
+            assert w.step() == "waiting"
+        now[0] = t0 + dt.timedelta(hours=40)  # no worker for 40 h
+    with env.worker(clock=lambda: now[0]) as w:
+        assert w.step() == "ran"
+    assert env.done(req)["outcome"] == "ok"
+    spans, open_at = busy_log.read(env.queue.root / busy_log.BUSY_FILE)
+    assert open_at is None and len(spans) == 1
+
+
+def test_status_carries_the_expiry_limit_for_the_console(env: Env) -> None:
+    with env.worker(max_age_s=48 * 3600.0) as w:
+        assert w.step() == "idle"
+    assert read_json(env.queue.root / "status.json")["max_age_s"] == 48 * 3600.0
+
+
+def test_paused_seconds_count_only_the_overlap_with_the_wait() -> None:
+    t = dt.datetime(2026, 11, 4, tzinfo=dt.UTC)
+    h = dt.timedelta(hours=1)
+    spans = [(t, t + 2 * h), (t + 5 * h, t + 6 * h)]
+    assert busy_log.paused_s(spans, None, t + h, t + 10 * h) == 2 * 3600  # 1 h + 1 h
+    assert busy_log.paused_s(spans, t + 8 * h, t + h, t + 10 * h) == 4 * 3600  # open: +2 h
+    assert busy_log.paused_s(spans, None, t + 7 * h, t + 10 * h) == 0
+    # A clock stepped back past the open span's start adds nothing, not a negative.
+    assert busy_log.paused_s([], t + 9 * h, t, t + 8 * h) == 0
+
+
+def test_an_unreadable_busy_file_reads_as_never_busy(env: Env) -> None:
+    env.queue.ensure()
+    (env.queue.root / busy_log.BUSY_FILE).write_text("{not json")
+    assert busy_log.read(env.queue.root / busy_log.BUSY_FILE) == ([], None)

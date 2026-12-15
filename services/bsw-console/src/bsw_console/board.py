@@ -24,13 +24,14 @@ days come first, so the estimate errs late, and a minute would claim precision
 it does not have.
 
 EXPIRY
-The worker drops a queued request older than its max age (run_worker,
-MAX_AGE_DEFAULT_S, 24 h) when it next reads the queue, and it reads the queue
-only between runs. So a request can be past its expiry while a run holds the
-machine and still sit in queue/: it is shown as "past expiry", because it will
-be dropped the moment the run ends. The max age is the worker's default unless
-status.json names another (``max_age_s``); `bernese-worker run --max-age-hours`
-changes it without telling the console.
+The worker drops a queued request that has waited longer than its max age
+(run_worker, MAX_AGE_DEFAULT_S, 24 h) while gps3 was free: time the machine
+was busy (a run holding the BPE lock, the worker's own included, a BPE
+running without it, or the worker halted) does not count. The worker records those spans in
+busy.json (bernese_workflow.busy_log), and the board reads the same file, so
+both count alike. While gps3 is busy a request's expiry is paused, and the
+board says how much free time it has left. The max age is the one status.json
+names (``max_age_s``), or the worker's default before it wrote one.
 """
 
 from __future__ import annotations
@@ -41,7 +42,7 @@ import math
 import time
 from pathlib import Path
 
-from bernese_workflow import run_queue
+from bernese_workflow import busy_log, run_queue
 from bernese_workflow.run_worker import MAX_AGE_DEFAULT_S
 
 from . import actions, status
@@ -194,19 +195,29 @@ def board(s: Settings, now: float | None = None) -> dict:
     lock = status.lock_status(s)
     max_age = _max_age(worker)
 
+    spans, open_at = busy_log.read(q.root / busy_log.BUSY_FILE)
+    now_dt = dt.datetime.fromtimestamp(now, dt.UTC)
+    paused = open_at is not None  # gps3 busy now: no waiting request is ageing
     waiting = []
     for p in q.pending():
         req = _read(p)
         if req is None or req.get("kind") not in run_queue.RUN_KINDS:
             continue  # the worker rejects the unreadable; a stop is not a wait
         queued = _ts(req.get("submitted"))
-        expires = queued + max_age if queued is not None else None
+        left = None
+        if queued is not None:
+            since = dt.datetime.fromtimestamp(queued, dt.UTC)
+            free = (now - queued) - busy_log.paused_s(spans, open_at, since, now_dt)
+            left = max_age - free
         waiting.append(
             {
                 **_what(req),
                 "queued": queued,
-                "expires": expires,
-                "past_expiry": expires is not None and expires < now,
+                # When it expires if gps3 stays free from now; None while paused.
+                "expires": now + left if left is not None and not paused else None,
+                "expiry_paused": paused,
+                "free_hours_left": left / 3600 if left is not None else None,
+                "past_expiry": left is not None and left < 0,
             }
         )
 
