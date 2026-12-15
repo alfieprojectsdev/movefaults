@@ -217,8 +217,8 @@ The same network size on both servers, measured on 15 December 2026:
 | | BSW 5.2 on gps2 | BSW 5.4 on gps3 |
 |---|---|---|
 | A full year | 12 to 16 days (2025: 363 days in 381 h; 2024: 366 days in 300 h) | about 1.5 days (PHPAR 2025: 358 days in 36.7 h; PHSUP 2023: 346 days in 32.0 h) |
-| One day | about 40 to 60 min | about 65 to 75 min |
-| Days at a time | one | six |
+| One day | about 40 to 60 min | 10 to 14 min on its own (80 single-day redos, 74 to 92 stations); about 35 min each in a full-year run, where six share the machine |
+| Days at a time | one | six, in blocks of 12 (a block takes about 70 min) |
 | Stations a day | 87 to 95 (the weekly solutions) | 79 to 93 |
 
 The gps2 times come from when each day's Helmert check file was written
@@ -226,8 +226,9 @@ The gps2 times come from when each day's Helmert check file was written
 runs one day after another, so the gap between two files is one day's time. The
 gps3 times come from the run records.
 
-**The difference is running six days at once, not a faster day**: one day takes
-gps2 less time than gps3. And the runs are **not the same job**:
+**gps3 is faster on both counts**: a day on its own takes a fifth to a third of
+gps2's time, and running six at once roughly doubles the days done per hour
+again. But the runs are **not the same job**:
 
 - That run used the full production PCF including `FTP_DWLD`, which fetches
   products over the network for every session; ours read products staged
@@ -237,8 +238,9 @@ gps2 less time than gps3. And the runs are **not the same job**:
 - The two use different Bernese versions (5.2 and 5.4), reference frames (IGS14
   and IGS20) and machines: Windows on gps2, Linux on gps3.
 
-So the right conclusion is **"a year in days instead of weeks, from running
-days in parallel"**, not "Bernese 5.4 is ten times faster". A like-for-like run (same
+So the right conclusion is **"a year in days instead of weeks"**, not
+"Bernese 5.4 is ten times faster": the machine, the settings and running days
+in parallel all count, and these numbers do not separate them. A like-for-like run (same
 station set, same PCF, same products) is the honest way to find the real
 number. Half of it has now been done. PHPAR ran 2025 on exactly the
 station-days of the 5.2 run copied from gps2: 32,546 of them, a median of 89
