@@ -8,7 +8,8 @@ WHO
 Any of the console's operators (BSW_CONSOLE_OPERATORS) may make one, whether or
 not the run buttons are switched on: a reservation runs nothing. Only its owner
 or the maintainer (BSW_CONSOLE_MAINTAINER, a username; unset, nobody else) may
-change or withdraw it.
+change or withdraw it, operator or not: the maintainer need not be one, and an
+owner taken off the list can still withdraw what they left behind.
 
 THE WARNING
 Start, Redo and Queue preflight, while someone else's reservation is in force,
@@ -94,7 +95,11 @@ def create(s: Settings, user: str, body: dict, now: dt.datetime | None = None) -
 
 
 def _mine(s: Settings, user: str, rid: str) -> dict:
-    _gate(s, user)
+    # Not _gate: the maintainer need not be an operator, and an owner since
+    # dropped from the operators must still be able to withdraw their own.
+    # may_change below is the rule, the same one view() shows as can_change.
+    if not user:
+        raise HTTPException(403, "Sign in first: every reservation is recorded with who made it.")
     try:
         r = store(s).get(rid)
     except KeyError:

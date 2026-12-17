@@ -39,6 +39,9 @@ def test_a_reservation_keeps_its_fields_and_its_owner() -> None:
         ({"from": "2026-12-16", "until": "2026-12-18"}, "from cannot be in the past"),
         ({"what": "  "}, "say what"),
         ({"what": "a\nb"}, "one line"),
+        # Line breaks str.splitlines() honours: EmailMessage refuses them in a subject.
+        ({"what": "a\u2028b"}, "one line"),
+        ({"what": "a\x85b"}, "one line"),
         ({"note": "x" * 301}, "at most 300"),
         ({"note": 5}, "must be text"),
     ],

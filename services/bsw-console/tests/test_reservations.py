@@ -152,6 +152,25 @@ def test_without_a_maintainer_only_the_owner_may_change_it(s: Settings) -> None:
     )
 
 
+def test_a_maintainer_who_is_not_an_operator_may_still_withdraw_it(s: Settings) -> None:
+    s = dataclasses.replace(s, operators=frozenset({"abc", "def"}))
+    c = TestClient(create_app(s))
+    made = _make(c, ABC)
+    board = c.get("/api/reservations", headers=BOSS).json()["reservations"]
+    assert board[0]["can_change"] is True
+    r = c.post(f"/api/reservations/{made['id']}/withdraw", json={}, headers=BOSS)
+    assert r.status_code == 200, r.text
+
+
+def test_an_owner_taken_off_the_operators_may_still_withdraw_their_own(s: Settings) -> None:
+    c = TestClient(create_app(s))
+    made = _make(c, ABC)
+    c = TestClient(create_app(dataclasses.replace(s, operators=frozenset({"def", "boss"}))))
+    r = c.post(f"/api/reservations/{made['id']}/withdraw", json={}, headers=ABC)
+    assert r.status_code == 200, r.text
+    assert c.post(f"/api/reservations/{made['id']}/withdraw", json={}).status_code == 403
+
+
 def test_an_unknown_or_malformed_id_is_404(s: Settings) -> None:
     c = TestClient(create_app(s))
     for rid in ("r-20261217T000000Z-00000000", "nope", "..%2F..%2Fstatus"):

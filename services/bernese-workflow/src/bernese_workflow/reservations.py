@@ -49,6 +49,13 @@ _USER = re.compile(r"[A-Za-z0-9._-]{1,64}")
 _FIELDS = ("from", "until", "what", "note")
 
 
+def _breaks_line(c: str) -> bool:
+    """A control character, or one of the Unicode line breaks str.splitlines()
+    honours (NEL, LINE and PARAGRAPH SEPARATOR): EmailMessage refuses any of
+    them in a header, so one in ``what`` would fail every mail of it."""
+    return ord(c) < 32 or 127 <= ord(c) <= 159 or c in "\u2028\u2029"
+
+
 class InvalidReservation(ValueError):
     """The message says what is wrong, for the person who filled the form."""
 
@@ -83,7 +90,7 @@ def _line(body: dict, key: str, most: int, required: bool) -> str:
     if not isinstance(v, str):
         raise InvalidReservation(f"{key} must be text")
     v = v.strip()
-    if any(ord(c) < 32 or ord(c) == 127 for c in v):
+    if any(_breaks_line(c) for c in v):
         raise InvalidReservation(f"{key} must be one line")
     if required and not v:
         raise InvalidReservation(f"say what the machine is reserved for ({key})")
@@ -158,7 +165,7 @@ def _readable(r: object) -> bool:
     if not all(isinstance(r.get(k), str) for k in _FIELDS):
         return False
     # what goes into an email subject: a line break there would break the message
-    if any(ord(c) < 32 or ord(c) == 127 for k in _FIELDS for c in r[k]):
+    if any(_breaks_line(c) for k in _FIELDS for c in r[k]):
         return False
     try:
         bounds(r)
