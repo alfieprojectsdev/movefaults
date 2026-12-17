@@ -9,7 +9,9 @@ failure therefore can't touch a run, and a stalled run can still be reported.
 WHO GETS WHAT
 A queued run mails the person who submitted it, anyone who stopped it, and the
 maintainer. A run started directly with bernese-run-year goes through no queue
-and runs as the shared account, so it mails the maintainer only. Someone with no
+and runs as the shared account, so it mails the maintainer only. A new reservation
+(reservations.py) mails every operator with an address, and the maintainer,
+once: a change to it or its withdrawal is not mailed. Someone with no
 address in the file is named in the message, which still goes to the maintainer.
 
 NOTHING SENT TWICE, NOTHING LOST
@@ -60,6 +62,7 @@ from email.message import EmailMessage
 from pathlib import Path
 from urllib.parse import urlparse
 
+from . import reservations as rv
 from .ledger import _pid_alive, read_entries
 from .run_queue import (
     PREFLIGHT,
@@ -417,7 +420,7 @@ class Notifier:
         if first:
             self._baseline(ledgers)
         else:
-            for section in ("finished", "active", "direct"):
+            for section in ("finished", "active", "direct", "reservations"):
                 self.state.setdefault(section, {})
             self._finished(ledgers)
             self._active(ledgers)
@@ -425,6 +428,7 @@ class Notifier:
             self._halted()
             self._products()
             self._direct(ledgers)
+            self._reservations()
         self._save()
         self._report()
         return len(self.errors)
@@ -452,7 +456,10 @@ class Notifier:
             "finished": {},
             "active": {},
             "direct": {},
+            "reservations": {},
         }
+        for r in rv.Store(self.queue.root).all():
+            self.state["reservations"][r["id"]] = "baseline"
         for path in self.queue.done.glob("*.json"):
             self.state["finished"][path.stem] = "baseline"
         now = self.now().isoformat()
@@ -812,6 +819,45 @@ class Notifier:
                 body = f"{head}\n\nStill running.\n{t.line()}\n"
                 mail = Mail(to, f"{SUBJECT_PREFIX} {what}: direct run still running", body)
                 self._record(mail, rec, progress=now.isoformat())
+
+
+    # --- reservations -----------------------------------------------------------------
+
+    def _reservations(self) -> None:
+        """A new reservation, to every operator: it concerns anyone who might want gps3."""
+        now = self.now()
+        seen = self.state["reservations"]
+        for r in rv.Store(self.queue.root).all():
+            if r["id"] in seen:
+                continue
+            if r.get("withdrawn") or now >= rv.bounds(r)[1]:
+                seen[r["id"]] = "not sent"  # gone before any pass saw it
+                self._save()
+                continue
+            to, _ = self._to(*self.cfg.operators)
+            days = r["from"] if r["from"] == r["until"] else f"{r['from']} to {r['until']}"
+            lines = [
+                f"{r['owner']} has reserved gps3, {days} (Philippine time, both days included):",
+                "",
+                f"  {r['what']}",
+            ]
+            if r.get("note"):
+                lines += ["", f"Note: {r['note']}"]
+            lines += [
+                "",
+                "This is a notice. Runs are not refused: in that time, pressing Start, Redo or "
+                "Queue preflight shows the reservation and asks to confirm.",
+            ]
+            if self.cfg.console_url:
+                lines += ["", f"{self.cfg.console_url}/"]
+            mail = Mail(
+                to,
+                f"{SUBJECT_PREFIX} gps3 reserved by {r['owner']}, {days}: {r['what']}",
+                "\n".join(lines) + "\n",
+            )
+            if self._deliver(mail):
+                seen[r["id"]] = now.isoformat()
+                self._save()
 
 
 def worker_lock_held(path: Path, proc_locks: Path = Path("/proc/locks")) -> bool:

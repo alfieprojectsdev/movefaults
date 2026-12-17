@@ -25,6 +25,9 @@ start, preflight  the campaign's daily PCF over the days asked, under the
                   is refused here (422) rather than run differently from what
                   the page showed. Those runs stay on the command line.
 redo              one day, with the reason the page requires.
+                  Start, preflight and redo first warn of someone else's
+                  reservation in force (409), and queue once the person has
+                  seen it (bsw_console/reservations.py).
 stop              the request the worker is running, after its current block.
                   A run started from the command line is not the worker's and
                   is stopped there (409).
@@ -41,7 +44,7 @@ from bernese_workflow import run_queue
 from fastapi import HTTPException
 
 from . import plan as plans
-from . import status
+from . import reservations, status
 from .settings import Campaign, Settings
 from .status import flock_held
 
@@ -225,6 +228,7 @@ def start(s: Settings, c: Campaign, user: str, kind: str, body: dict) -> dict:
             "Queue a preflight for these days first; Start opens once it has finished ok "
             f"(within the last {PREFLIGHT_MAX_AGE.days} days).",
         )
+    reservations.warn(s, user, body)
     return _submit(
         s, kind, user, campaign=c.name, repr_prefix=c.prefix, pcf=c.pcf, year=year,
         reason=str(body.get("reason") or ""), **{"from": a, "to": b}, **_options(c),
@@ -236,6 +240,7 @@ def redo(s: Settings, c: Campaign, user: str, body: dict) -> dict:
     why = plan_mismatch(c, None, None, None)
     if why:
         raise HTTPException(422, why[0].upper() + why[1:] + ".")
+    reservations.warn(s, user, body)
     return _submit(
         s, run_queue.REDO, user, campaign=c.name, repr_prefix=c.prefix, pcf=c.pcf,
         year=body.get("year"), doy=body.get("doy"), reason=str(body.get("reason") or ""),

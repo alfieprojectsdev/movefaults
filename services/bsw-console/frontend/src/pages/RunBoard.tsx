@@ -1,11 +1,13 @@
+import { useState } from 'react'
 import { pad3, useApi } from '../lib'
 import { href } from '../route'
 import type { Board, BoardItem } from '../types'
 import { When } from './common'
+import { ReservationList, ReserveForm } from './Reservations'
 
-// The run board, part 1 (docs/project_documentation/run_board_design.md): who
-// holds gps3, about until when, and who is waiting. A display of the worker's
-// records; nothing here changes what runs.
+// The run board (docs/project_documentation/run_board_design.md): who holds
+// gps3, about until when, who is waiting (part 1), and who has said they will
+// need it (part 2, reservations). Nothing here changes what runs.
 
 const KIND: Record<string, string> = { start: 'run', run: 'run', preflight: 'preflight', redo: 'redo' }
 
@@ -62,13 +64,22 @@ function Running({ b }: { b: Board }) {
 }
 
 export default function RunBoard() {
-  const { data: b } = useApi<Board>('/api/board')
+  const { data: b, reload } = useApi<Board>('/api/board')
+  const [reserving, setReserving] = useState(false)
   if (!b) return null
   if (!b.signed_in) return <p className="muted">Sign in to see who is using gps3 and who is waiting.</p>
   return (
     <section className="panel pad stack" aria-label="Who is using gps3">
       <h2 style={{ margin: 0, fontSize: 15 }}>Running now</h2>
       <Running b={b} />
+      <h2 style={{ margin: 0, fontSize: 15 }}>Reserved ({b.reservations.length})</h2>
+      <ReservationList items={b.reservations} today={b.reservation_today} maxDays={b.reservation_max_days} onChanged={reload} />
+      {b.can_reserve && !reserving && (
+        <div><button type="button" className="btn2 sm" onClick={() => setReserving(true)}>Reserve gps3</button></div>
+      )}
+      {reserving && (
+        <ReserveForm today={b.reservation_today} maxDays={b.reservation_max_days} onDone={() => { setReserving(false); reload() }} onCancel={() => setReserving(false)} />
+      )}
       <h2 style={{ margin: 0, fontSize: 15 }}>Waiting ({b.waiting.length})</h2>
       {b.waiting.length > 0 && stalled(b) && <div className="banner warn" role="alert">{stalled(b)}</div>}
       {b.waiting.length === 0 ? (

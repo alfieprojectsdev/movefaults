@@ -32,7 +32,8 @@ environment, or `BSW_SETVAR`). It binds to 127.0.0.1 only. On gps3 a login proxy
 | `BSW_CONSOLE_STATE` | `~/.local/state/bsw-console` | where saved plans go |
 | `BSW_CONSOLE_TRUSTED_PROXIES` | empty | comma-separated addresses of reverse proxies allowed to name the user in `X-Remote-User`, matched against the address that actually connects (the server ignores `X-Forwarded-For`; behind Caddy on gps3 this is `127.0.0.1`). Empty: the header is ignored |
 | `BSW_CONSOLE_ACTIONS` | off | `on` lets the stage 3 buttons queue requests for the run worker. On for gps3, whose login proxy names the user |
-| `BSW_CONSOLE_OPERATORS` | empty | comma-separated signed-in users who may press them. Empty: nobody, even with actions on |
+| `BSW_CONSOLE_OPERATORS` | empty | comma-separated signed-in users who may press them, and who may reserve gps3 (with actions on or off). Empty: nobody, even with actions on |
+| `BSW_CONSOLE_MAINTAINER` | empty | the one username, besides a reservation's owner, who may change or withdraw it. Empty: only the owner |
 | `BERNESE_WORKER_STATE` | the worker's default | the run worker's queue; must be the directory `bernese-worker run` reads |
 | `BSW_CONSOLE_TS_REFERENCE` | unset | the reference station the page starts with. The page lets each viewer choose any estimated station in the CRD files as the reference; this only sets the first choice |
 | `BSW_CONSOLE_TS_OFFSETS` | unset | the offsets catalog. Until it is set, the page says the time series is not configured. The daily final CRDs are not a setting: the page reads the chosen campaign year's `<V_RESULT>/STA` |
@@ -72,6 +73,14 @@ order (`bsw_console/actions.py`):
 The gate runs before the body is read or the campaign looked up. The proxy
 must send a bare username (`[A-Za-z0-9._-]`, as the queue records it); anything
 else counts as nobody signed in.
+
+**Reservations** (run board part 2, `bsw_console/reservations.py`): an operator
+can reserve gps3 for up to 14 days from the run board. A reservation runs
+nothing and is not behind `BSW_CONSOLE_ACTIONS`. While someone else's is in
+force, Start, Redo and Queue preflight answer 409 with it and queue nothing;
+the page shows it and sends the request again if the person confirms. The
+files are `<worker state>/reservations/*.json`; the worker never reads them,
+and `bernese-notify` emails each new one to every operator once.
 
 Start and preflight run the campaign's daily PCF whole: a plan that skips steps,
 changes RNXGRA or names another PCF is refused (422) and runs from the command

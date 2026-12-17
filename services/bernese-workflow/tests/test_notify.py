@@ -610,3 +610,58 @@ def test_config_refuses_a_limit_that_isnt_a_number(tmp_path: Path) -> None:
     path.write_text('stall_minutes = "soon"\n' + path.read_text())
     with pytest.raises(ConfigError, match="must be numbers"):
         load_config(path)
+
+
+# --- reservations (run board part 2) ------------------------------------------------------
+
+
+def _reserve(r: Rig, owner: str = "AB", **over: object) -> dict:
+    from bernese_workflow import reservations as rv
+
+    res = rv.make(
+        owner,
+        {"from": "2026-11-08", "until": "2026-11-14", "what": "PHSUP 2025 full year", **over},
+        r.now,
+    )
+    rv.Store(r.queue.root).save(res)
+    return res
+
+
+def test_a_new_reservation_goes_to_every_operator_and_the_maintainer_once(rig: Rig) -> None:
+    _reserve(rig, note="please finish redos by Sunday")
+    assert rig.run() == 0
+    (m,) = rig.sent
+    assert set(m.to) == {BOSS, AB, CD}
+    assert m.subject == "[BSW] gps3 reserved by AB, 2026-11-08 to 2026-11-14: PHSUP 2025 full year"
+    assert "please finish redos by Sunday" in m.body and "Runs are not refused" in m.body
+    rig.run()
+    assert len(rig.sent) == 1
+
+
+def test_a_reservation_that_failed_to_send_is_sent_on_the_next_pass(rig: Rig) -> None:
+    _reserve(rig)
+    rig.fail = True
+    assert rig.run() == 1
+    rig.fail = False
+    rig.run()
+    assert len(rig.sent) == 1
+
+
+def test_reservations_withdrawn_or_over_before_any_pass_are_not_sent(rig: Rig) -> None:
+    from bernese_workflow import reservations as rv
+
+    w = _reserve(rig)
+    w["withdrawn"] = rig.now.isoformat()
+    rv.Store(rig.queue.root).save(w)
+    _reserve(rig, **{"from": "2026-11-06", "until": "2026-11-06"})
+    rig.now += dt.timedelta(days=2)
+    rig.run()
+    assert rig.sent == []
+
+
+def test_reservations_made_before_the_first_pass_are_not_sent(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    _reserve(r)
+    r.run()
+    r.run()
+    assert r.sent == []
