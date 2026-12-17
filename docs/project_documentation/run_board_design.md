@@ -137,6 +137,7 @@ A reservation is a notice that someone will need the machine:
   duration until it runs.
 - **Philippine time** is a fixed UTC+8 (no daylight saving). A reservation is
   in force from 00:00 on `from` to 24:00 on `until`.
+- **How far ahead.** A reservation may begin at most 366 days ahead.
 
 ### 3. Queue expiry behind a long run
 
