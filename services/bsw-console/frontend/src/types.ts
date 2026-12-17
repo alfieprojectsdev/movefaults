@@ -39,7 +39,28 @@ export type Board = {
   max_age_hours: number
   worker_alive: boolean
   worker_state: string | null
+  reservations: Reservation[]
+  can_reserve: boolean
+  reservation_today: string
+  reservation_max_days: number
   now: number
+}
+
+// A reservation (bsw_console/reservations.py): a notice that someone will need
+// gps3 from one date to another, Philippine time, both included. Never a run.
+export type Reservation = {
+  id: string
+  owner: string
+  from: string
+  until: string
+  what: string
+  note: string
+  begins: number
+  ends: number
+  in_force: boolean
+  over: boolean
+  mine: boolean
+  can_change: boolean
 }
 
 export type RunSummary = {

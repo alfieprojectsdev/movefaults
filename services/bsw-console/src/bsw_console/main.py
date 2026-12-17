@@ -41,6 +41,7 @@ from . import (
     equipment,
     inventory,
     outliers,
+    reservations,
     station_tools,
     stations,
     status,
@@ -125,7 +126,34 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         user = who(request)
         if not user:
             return {"signed_in": False}
-        return {"signed_in": True, **board.board(s)}
+        return {"signed_in": True, **board.board(s, user=user)}
+
+    # Reservations (run board part 2): notices, never a run, so not behind the
+    # stage-3 switch; any operator may make one (bsw_console/reservations.py).
+    @app.get("/api/reservations")
+    def reservations_shown(request: Request) -> dict:
+        user = who(request)
+        if not user:  # names people, as the board does: signed in only
+            return {"signed_in": False, "reservations": []}
+        return {"signed_in": True, "reservations": reservations.shown(s, user)}
+
+    @app.post("/api/reservations")
+    async def reserve(request: Request) -> JSONResponse:
+        user = who(request)
+        body = await _json_body(request)
+        return JSONResponse(reservations.create(s, user, body), status_code=201)
+
+    @app.post("/api/reservations/{rid}")
+    async def change_reservation(request: Request, rid: str) -> dict:
+        user = who(request)
+        body = await _json_body(request)
+        return reservations.change(s, user, rid, body)
+
+    @app.post("/api/reservations/{rid}/withdraw")
+    async def withdraw_reservation(request: Request, rid: str) -> dict:
+        user = who(request)
+        await _json_body(request)  # same-origin JSON only, like every write
+        return reservations.withdraw(s, user, rid)
 
     @app.get("/api/campaigns")
     def campaigns() -> dict:

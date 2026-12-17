@@ -32,6 +32,10 @@ busy.json (bernese_workflow.busy_log), and the board reads the same file, so
 both count alike. While gps3 is busy a request's expiry is paused, and the
 board says how much free time it has left. The max age is the one status.json
 names (``max_age_s``), or the worker's default before it wrote one.
+
+RESERVATIONS
+Part 2: the reservations bsw_console/reservations.py shows, which the console
+itself writes. They are notices and change nothing above.
 """
 
 from __future__ import annotations
@@ -43,9 +47,10 @@ import time
 from pathlib import Path
 
 from bernese_workflow import busy_log, run_queue
+from bernese_workflow import reservations as rv
 from bernese_workflow.run_worker import MAX_AGE_DEFAULT_S
 
-from . import actions, status
+from . import actions, reservations, status
 from .settings import Settings
 
 EXPIRED_SHOWN_S = 7 * 24 * 3600
@@ -187,7 +192,7 @@ def _running(s: Settings, q: run_queue.Queue, now: float, worker_alive: bool) ->
     }
 
 
-def board(s: Settings, now: float | None = None) -> dict:
+def board(s: Settings, now: float | None = None, user: str = "") -> dict:
     now = time.time() if now is None else now
     q = actions.queue(s)
     ws = actions.worker_status(s)
@@ -252,5 +257,10 @@ def board(s: Settings, now: float | None = None) -> dict:
         # halted or blocked, starts none of them however free gps3 looks.
         "worker_alive": ws["alive"],
         "worker_state": (worker or {}).get("state"),
+        # Part 2: who has said they will need gps3, and whether this user may say so.
+        "reservations": reservations.shown(s, user, now_dt),
+        "can_reserve": reservations.may_reserve(s, user) is None,
+        "reservation_today": rv.today(now_dt).isoformat(),
+        "reservation_max_days": rv.MAX_DAYS,
         "now": now,
     }

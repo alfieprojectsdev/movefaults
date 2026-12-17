@@ -5,7 +5,7 @@ import type { Board } from './types'
 const T = 1797170000 // seconds
 
 function board(over: Partial<Board> = {}): Board {
-  return { signed_in: true, running: null, lock_holder: '', waiting: [], expired: [], max_age_hours: 24, worker_alive: true, worker_state: 'idle', now: T, ...over }
+  return { signed_in: true, running: null, lock_holder: '', waiting: [], expired: [], max_age_hours: 24, worker_alive: true, worker_state: 'idle', reservations: [], can_reserve: false, reservation_today: '2026-12-17', reservation_max_days: 14, now: T, ...over }
 }
 
 async function show(b: Board) {

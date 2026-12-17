@@ -3,21 +3,29 @@ import { post, size, useApi, pad3 } from '../lib'
 import { href } from '../route'
 import type { Lock, Redo as R } from '../types'
 import { Failed, Loading, When } from './common'
+import { answerText, CONFIRM_FIELD, conflictOf, ReservedWarning } from './Reservations'
 
 export default function Redo({ campaign, year, doy, lock }: { campaign: string; year: number; doy: number; lock: Lock | null }) {
   const { data, error } = useApi<R>(`/api/campaigns/${campaign}/years/${year}/days/${doy}/redo`)
   const [reason, setReason] = useState('')
   const [typed, setTyped] = useState('')
   const [msg, setMsg] = useState<{ ok: boolean; off: boolean; text: string } | null>(null)
+  const [held, setHeld] = useState<ReturnType<typeof conflictOf>>(null)
   if (error) return <Failed error={error} />
   if (!data) return <Loading what="the day's results" />
   const ready = reason.trim().length > 0 && typed.trim() === pad3(doy) && data.files.length > 0
-  const go = async () => {
-    const r = await post<{ reason?: string; detail?: string; queued?: string }>('/api/redo', { campaign, year, doy, reason })
+  const go = async (seen: string[] = []) => {
+    const r = await post<{ reason?: string; detail?: unknown; queued?: string }>('/api/redo', { campaign, year, doy, reason, ...(seen.length ? { [CONFIRM_FIELD]: seen } : {}) })
+    const conflict = conflictOf(r.status, r.body)
+    setHeld(conflict)
+    if (conflict) {
+      setMsg(null)
+      return
+    }
     setMsg(
       r.ok
         ? { ok: true, off: false, text: `Redo queued as ${r.body.queued}. The files move aside only when the run worker starts it, and come back if the redo fails.` }
-        : { ok: false, off: r.status === 501, text: r.body.reason ?? r.body.detail ?? `Answered ${r.status}` },
+        : { ok: false, off: r.status === 501, text: answerText(r.status, r.body) },
     )
   }
 
@@ -70,6 +78,7 @@ export default function Redo({ campaign, year, doy, lock }: { campaign: string; 
           <button type="submit" className="btn" disabled={!ready}>Move aside and queue the redo</button>
           <span className="muted" style={{ fontSize: 13 }}>{ready ? 'The redo waits in the run worker\'s queue until the worker starts it. Until then it can be cancelled on gps3: bernese-worker submit stop --target <id>.' : 'Give a reason and type the DOY to enable.'}</span>
         </div>
+        {held && <ReservedWarning conflict={held} onConfirm={() => go(held.reservations.map((x) => x.id))} onCancel={() => setHeld(null)} />}
         {msg && <div className="banner idle" role="status">{msg.off && <span className="stub">not enabled yet</span>} {msg.text}{!msg.ok && ' Nothing was moved.'}</div>}
       </form>
     </>

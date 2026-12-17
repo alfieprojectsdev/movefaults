@@ -1,8 +1,9 @@
 # Run board: who is using gps3, until when, and who is waiting
 
-**Status, 2026-12-15: parts 1 and 3.1 built** (`bsw_console/board.py`, `GET /api/board`,
+**Status, 2026-12-17: parts 1, 3.1 and 2 built** (`bsw_console/board.py`, `GET /api/board`,
 the panel at the top of the Run page; the expiry pause in `bernese_workflow/busy_log.py`
-and `run_worker.py`). Part 2 is decided, not built. Alfie
+and `run_worker.py`; reservations in `bernese_workflow/reservations.py`,
+`bsw_console/reservations.py` and `notify.py`). Alfie
 asked for it on 2026-12-10, after asking whether the BPE lock already covers staff
 who need the machine for a long run.
 
@@ -107,6 +108,36 @@ A reservation is a notice that someone will need the machine:
   `reservations/`, written by the console. The worker never reads them: they
   change nothing about what runs.
 - A reservation past its `until` is hidden after 7 days, not deleted.
+
+**As built (2026-12-17).** Details the decisions below left open:
+
+- **How the warning works.** The server, not the page, checks: Start, Redo and
+  Queue preflight answer 409 with the reservations in force that belong to
+  someone else, and queue nothing. The page shows them with "Queue it anyway",
+  which sends the same request with their ids in `despite_reservations`. A
+  reservation that came into force in between is not in that list, so it
+  warns again. The warning comes after the stage-3 gate and the plan's own
+  checks, so it is the last question before a request is queued. The ids are
+  not recorded in the request: the worker's request format is unchanged.
+- **Who.** Any of `BSW_CONSOLE_OPERATORS` may reserve, whether or not the run
+  buttons are on, since a reservation runs nothing. The maintainer who may
+  change or withdraw anyone's is `BSW_CONSOLE_MAINTAINER`, a username; unset,
+  only the owner may.
+- **Changing and withdrawing.** The owner may change the dates, the text and
+  the note until it ends; a first day already past may stay as it is. A
+  withdrawn reservation keeps its file with `withdrawn` and `withdrawn_by`, and
+  is neither shown nor warned about.
+- **Email.** `bernese-notify` mails each new reservation once to every operator
+  in its `[operators]` list and the maintainer. A change or a withdrawal is not
+  mailed. One withdrawn or already over before any pass saw it is not mailed.
+  The first pass after installing records existing reservations without
+  mailing them, as it does runs.
+- **The Plan page** shows every reservation of someone else's that is in force
+  or still to come, not only those a plan would overlap: a plan has no
+  duration until it runs.
+- **Philippine time** is a fixed UTC+8 (no daylight saving). A reservation is
+  in force from 00:00 on `from` to 24:00 on `until`.
+- **How far ahead.** A reservation may begin at most 366 days ahead.
 
 ### 3. Queue expiry behind a long run
 

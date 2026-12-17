@@ -123,6 +123,9 @@ class Settings:
     # Signed-in users who may press the stage 3 buttons. Empty: nobody, even
     # with actions on; the list has to be set on purpose.
     operators: frozenset[str] = frozenset()
+    # The one user, besides its owner, who may change or withdraw a reservation
+    # (BSW_CONSOLE_MAINTAINER, a username). Empty: only the owner.
+    maintainer: str = ""
     # Addresses of reverse proxies allowed to name the signed-in user in
     # X-Remote-User. Empty (the default): the header is ignored from everyone,
     # because without a proxy any client on the network could send it.
@@ -191,6 +194,7 @@ class Settings:
                 for x in os.environ.get("BSW_CONSOLE_OPERATORS", "").split(",")
                 if x.strip()
             ),
+            maintainer=os.environ.get("BSW_CONSOLE_MAINTAINER", "").strip(),
             trusted_proxies=frozenset(
                 x.strip()
                 for x in os.environ.get("BSW_CONSOLE_TRUSTED_PROXIES", "").split(",")
