@@ -37,6 +37,8 @@ def test_a_reservation_keeps_its_fields_and_its_owner() -> None:
         ({"until": "2026-12-19"}, "on or after from"),
         ({"until": "2027-01-04"}, "at most 14 days"),
         ({"from": "2026-12-16", "until": "2026-12-18"}, "from cannot be in the past"),
+        # Near date.max, bounds() and shown() would overflow on every read.
+        ({"from": "9999-12-31", "until": "9999-12-31"}, "at most 366 days ahead"),
         ({"what": "  "}, "say what"),
         ({"what": "a\nb"}, "one line"),
         # Line breaks str.splitlines() honours: EmailMessage refuses them in a subject.
@@ -97,6 +99,10 @@ def test_the_store_skips_what_it_cannot_trust(tmp_path: Path) -> None:
     store.dir.joinpath("r-20261217T000000Z-11111111.json").write_text(json.dumps(renamed))
     broken = {**rv.make("abc", body(), NOW), "what": "a\nb"}
     store.save(broken)
+    # Written by hand or by an older console: its end overflows, so it is skipped
+    # rather than failing the board, the Start warning and the notifier.
+    far = {**rv.make("abc", body(), NOW), "from": "9999-12-20", "until": "9999-12-25"}
+    store.save(far)
     assert [r["id"] for r in store.all()] == [good["id"]]
     with pytest.raises(KeyError):
         store.get("../../etc/passwd")

@@ -43,6 +43,9 @@ from .run_queue import now_utc, read_json, write_json_atomic
 DIR = "reservations"
 PHT = dt.timezone(dt.timedelta(hours=8), "PHT")
 MAX_DAYS = 14
+# How far ahead a reservation may begin. Also keeps every date far from
+# date.max, where bounds() and shown() would overflow.
+MAX_AHEAD_DAYS = 366
 SHOWN_AFTER_S = 7 * 24 * 3600
 MAX_WHAT = 120
 MAX_NOTE = 300
@@ -119,6 +122,8 @@ def fields(body: dict, now: dt.datetime | None = None, *, was: dict | None = Non
     moved = was is None or was.get("from") != a.isoformat()
     if moved and a < t:
         raise InvalidReservation("from cannot be in the past")
+    if a > t + dt.timedelta(days=MAX_AHEAD_DAYS):
+        raise InvalidReservation(f"from is at most {MAX_AHEAD_DAYS} days ahead")
     if b < t:
         raise InvalidReservation("until cannot be in the past")
     return {
@@ -171,8 +176,9 @@ def _readable(r: object) -> bool:
     if any(_breaks_line(c) for k in _FIELDS for c in r[k]):
         return False
     try:
-        bounds(r)
-    except ValueError:
+        # shown() adds SHOWN_AFTER_S to the end: a date near date.max overflows
+        bounds(r)[1] + dt.timedelta(seconds=SHOWN_AFTER_S)
+    except (ValueError, OverflowError):
         return False
     return True
 
