@@ -30,9 +30,12 @@ and needs no time zone database.
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
+import fcntl
 import re
 import secrets
+from collections.abc import Iterator
 from pathlib import Path
 
 from .run_queue import now_utc, read_json, write_json_atomic
@@ -211,6 +214,15 @@ class Store:
 
     def save(self, r: dict) -> None:
         write_json_atomic(self.path(r["id"]), r)
+
+    @contextlib.contextmanager
+    def locked(self) -> Iterator[None]:
+        """Hold the directory's lock around a read, change and save, so a change
+        and a withdrawal made at the same moment cannot undo one another."""
+        self.dir.mkdir(parents=True, exist_ok=True)
+        with open(self.dir / ".lock", "a") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            yield
 
     def shown(self, now: dt.datetime) -> list[dict]:
         """Not withdrawn and not long over, in the order they begin."""

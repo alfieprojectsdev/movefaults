@@ -115,23 +115,25 @@ def _mine(s: Settings, user: str, rid: str) -> dict:
 
 def change(s: Settings, user: str, rid: str, body: dict, now: dt.datetime | None = None) -> dict:
     now = now or now_utc()
-    r = _mine(s, user, rid)
-    if now >= rv.bounds(r)[1]:
-        raise HTTPException(409, "This reservation is over; make a new one.")
-    try:
-        new = rv.fields(body, now, was=r)
-    except rv.InvalidReservation as exc:
-        raise HTTPException(422, _sentence(str(exc))) from None
-    r.update(new, changed=now.isoformat(), changed_by=user)
-    store(s).save(r)
+    with store(s).locked():
+        r = _mine(s, user, rid)
+        if now >= rv.bounds(r)[1]:
+            raise HTTPException(409, "This reservation is over; make a new one.")
+        try:
+            new = rv.fields(body, now, was=r)
+        except rv.InvalidReservation as exc:
+            raise HTTPException(422, _sentence(str(exc))) from None
+        r.update(new, changed=now.isoformat(), changed_by=user)
+        store(s).save(r)
     return view(s, user, r, now)
 
 
 def withdraw(s: Settings, user: str, rid: str, now: dt.datetime | None = None) -> dict:
     now = now or now_utc()
-    r = _mine(s, user, rid)
-    r.update(withdrawn=now.isoformat(), withdrawn_by=user)
-    store(s).save(r)
+    with store(s).locked():
+        r = _mine(s, user, rid)
+        r.update(withdrawn=now.isoformat(), withdrawn_by=user)
+        store(s).save(r)
     return {"id": rid, "withdrawn": r["withdrawn"], "withdrawn_by": user}
 
 
