@@ -1,10 +1,11 @@
 # Analysis jobs: running non-Bernese work from the console
 
-**Status, 2026-12-22: build steps 1 and 2 are built** (`analysis_queue.py`,
+**Status, 2026-12-22: build steps 1 to 3 are built** (`analysis_queue.py`,
 `analysis_worker.py`, `team_rinex.py`), with `convert`, `convert-accept` and
 `convert-reject`. The service is installed by
-`scripts/sudo/install_analysis_worker_gps3.sh`. The console's API and pages, and
-the modelling kinds, are not built. It is the piece that both the console's
+`scripts/sudo/install_analysis_worker_gps3.sh`. The console's part is
+`bsw_console/conversions.py` and its Convert page. The modelling kinds and the
+Model page are not built. It is the piece that both the console's
 Convert page (`rinex_conversion_design.md`) and the modelling pages
 (`docs/SETTLED.md` section 3, 2026-11-13) wait on.
 
@@ -17,6 +18,20 @@ Convert page (`rinex_conversion_design.md`) and the modelling pages
 - **An accept left by a crash is run again, not left for a person.** A day already
   copied is recognised by its content and recorded once.
 - **No `HALTED` file.** No job here leaves shared state half done.
+- **One request sends an upload and its conversion** (`POST /api/conversions`), not
+  `POST /api/uploads` followed by `POST /api/jobs`. The form is checked before any
+  byte is stored, because an upload is kept for good even if its job is refused. The
+  body is one line of JSON and then the files' bytes. A job's raw files can be
+  converted again with other settings without sending them again.
+- **No separate Jobs page.** The Convert page lists its own jobs. The Model page can
+  do the same.
+- **Raw files are on the archive disk** (maintainer's decision, 2026-12-22):
+  `uploads/` is a link to `/srv/gnss-archive/raw-uploads`. While that disk is not
+  mounted, an upload is refused (`raw_uploads.py`).
+- **Accepted days still to be uploaded to the file server** are listed on the
+  Convert page, new days apart from days that would replace the team's file, each
+  with a zip of plain RINEX per station. The comparison is the worker's own
+  (`pending_returns`).
 - **Each written day is compared with the team's copy** (`jobs/<id>/team.json`),
   so the person accepting sees whether the team's is shorter, longer or the same.
 
@@ -107,8 +122,8 @@ there's only one writer.
 - **Nothing is deleted.** Raw files from receivers are kept for good, converted or
   not (`docs/SETTLED.md` section 3, 2026-12-22), and so are the jobs' outputs. An
   upload is made read-only once it is copied and checked. This design first said 90
-  days. Uploads sit on gps3's root disk (142 GB free on 2026-12-22, about 1.5 MB a
-  station-day), so a larger disk will be needed one day. Move them, don't prune.
+  days. Uploads are on the archive disk (19 TB free on 2026-12-22, about 1.5 MB a
+  station-day).
 
 ## Crash and restart
 

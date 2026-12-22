@@ -35,6 +35,7 @@ environment, or `BSW_SETVAR`). It binds to 127.0.0.1 only. On gps3 a login proxy
 | `BSW_CONSOLE_OPERATORS` | empty | comma-separated signed-in users who may press them, and who may reserve gps3 (with actions on or off). Empty: nobody, even with actions on |
 | `BSW_CONSOLE_MAINTAINER` | empty | the one username, besides a reservation's owner, who may change or withdraw it. Empty: only the owner |
 | `BERNESE_WORKER_STATE` | the worker's default | the run worker's queue; must be the directory `bernese-worker run` reads |
+| `BERNESE_ANALYSIS_STATE` | the analysis worker's default | the analysis worker's queue and uploads; must be the directory `bernese-analysis-worker run` reads |
 | `BSW_CONSOLE_TS_REFERENCE` | unset | the reference station the page starts with. The page lets each viewer choose any estimated station in the CRD files as the reference; this only sets the first choice |
 | `BSW_CONSOLE_TS_OFFSETS` | unset | the offsets catalog. Until it is set, the page says the time series is not configured. The daily final CRDs are not a setting: the page reads the chosen campaign year's `<V_RESULT>/STA` |
 | `BSW_CONSOLE_EQUIPMENT_REPORT` | unset | the JSON written by `bernese-check-equipment --json`, shown on the Station files page. Unset: the page says there is no equipment report |
@@ -45,6 +46,7 @@ For frontend work, `npm run dev` proxies `/api` to the running server.
 
 | Screen | State |
 |---|---|
+| Convert | Wired: raw receiver files of one continuous station, sent from the browser, stored for good and converted by the analysis worker (`bernese-analysis-worker`, `docs/project_documentation/analysis_jobs_design.md`); per day the checks, the team's own file and Accept or Reject; the accepted days still to be uploaded to the file server, as zips of plain RINEX. Behind the same gate as the stage 3 buttons, with the analysis worker in place of the run worker. Reading needs a sign-in |
 | Campaigns | Wired: fixed, float and failed counts per year, last run and its state, recent activity from every ledger |
 | Inventory | Wired, in part: per station for one campaign year, RINEX in the datapool (the PCF's `V_RNXDIR`, by `pogf_geodetic_suite.qc.completeness.scan`), days a final CRD estimated the station (fixed or float), the station-days waiting between the two, and the span of solutions across the campaign's years against the time series' minimum. **Not connected**, and said so on the page: field visits (no logsheet export on gps3), raw data received (no catalogue) and RINEX QC (results not stored). Not yet the home page |
 | Calendar | Wired: fixed and float from SAVEDISK, failed, running and queued from the ledger. **Excluded:** a day the latest run to mention it left out of its plan (`run_start`'s `excluded`, reason `short` or `listed`), with no solution; the day panel gives the run and the reason. A day left out only because it was solved shows as solved |
@@ -106,7 +108,11 @@ says whether a worker is alive and why the buttons are off.
   names it listed for that day.
 - The BPE lock is read from `/proc/locks`, never taken. Taking it to test it
   would make a BPE starting at that instant find it held.
-- The only write is a saved plan, under the console's own state directory. It
+- Raw files are written only through `bernese_workflow.raw_uploads`: at most 200 MB
+  a request, names checked, whole or absent, read-only afterwards and never deleted.
+  The body must be a same-origin `application/octet-stream`, which another site can't
+  send without a preflight.
+- A saved plan goes under the console's own state directory. It
   accepts only a same-origin `application/json` body of at most 4 KB with known,
   typed fields. Any other content type is refused (415): `text/plain` and form
   posts are what a page on another site can send without a CORS preflight.

@@ -351,3 +351,66 @@ export type Inventory = {
   }
   rows: InventoryRow[]
 }
+
+// The Convert page (bsw_console/conversions.py)
+export type ConversionSummary = {
+  id: string
+  state: 'queued' | 'running' | 'done'
+  station: string
+  by: string
+  submitted: number | null
+  finished: number | null
+  outcome: string | null
+  detail: string
+  days: number
+  held: number
+  accepted: number
+  rejected: number
+  waiting: number
+}
+export type ConversionList = {
+  jobs: ConversionSummary[]
+  user: string
+  blocked_because: string[]
+  sta_files: string[]
+  max_bytes: number
+  max_files: number
+}
+export type TeamCopy = { path: string; same: boolean; epochs: number | null; ours: number | null; note: string }
+export type ConversionDay = {
+  date: string
+  doy: number
+  status: 'ok' | 'corrected' | 'held' | 'skipped'
+  epochs: number
+  raw_files: string[]
+  reasons: string[]
+  file: string | null
+  team: { state: 'none' | 'same' | 'differs' | 'unknown'; note: string; copies: TeamCopy[] } | null
+  decision: { decision: 'accepted' | 'rejected'; by: string; at: string; reason: string } | null
+  waiting: boolean
+}
+export type Conversion = ConversionSummary & {
+  user: string
+  settings: { operator: string | null; year: number | null; sta: string | null; antenna_from_sta: boolean | null }
+  reason: string
+  raw_files: string[]
+  day_list: ConversionDay[]
+  unread: { raw_files: string[]; reasons: string[] }[]
+  log: string[]
+  pending: { kind: string; by: string; dates: string[] }[]
+  answered: { kind: string; by: string; at: number | null; outcome: string; detail: string }[]
+  blocked_because: string[]
+  sta_files: string[]
+}
+export type ServerDay = {
+  station: string
+  date: string
+  doy: number
+  file: string
+  epochs: number
+  state: 'missing' | 'differs' | 'unreadable'
+  note: string
+  team: TeamCopy[]
+  accepted_by: string
+  accepted_at: number | null
+}

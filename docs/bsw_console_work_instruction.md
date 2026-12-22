@@ -65,10 +65,10 @@ allowed through gps3's firewall: tell the maintainer.
 
 The header shows your name, and whether the BPE lock is held and by which run.
 Anyone signed in can read every page and record outlier decisions. Only operators
-can use **Start**, **Queue preflight**, **Stop** and **Redo**; for anyone else the
-console refuses them. **The maintainer sets the operator list.**
+can use **Start**, **Queue preflight**, **Stop** and **Redo**, or send and decide on
+raw files on the **Convert** page; for anyone else the console refuses them. **The maintainer sets the operator list.**
 
-The pages are **Campaigns**, **Calendar**, **Runs**, **Plan**, **Known errors**,
+The pages are **Campaigns**, **Convert**, **Inventory**, **Calendar**, **Runs**, **Plan**, **Known errors**,
 **Station files** and **Time series**. Pick a day on the Calendar and **Open this
 day** for its **Day** page; **Failure** and **Redo** open from there.
 
@@ -79,13 +79,56 @@ happened most recently.
 
 ## 4. Data conversion (5.2 §4)
 
-Unchanged. Convert with the Python scripts or the command line as the 5.2 work
-instruction says, then give the daily RINEX files to the maintainer to put in
-gps3's DATAPOOL.
+**For continuous stations, use the Convert page.** It replaces converting by hand on
+your PC. The page is new, so until the maintainer says it is running, convert as the
+5.2 work instruction says.
 
-Two things are tracked elsewhere. Antenna heights from paper log sheets are
-what the field-ops logsheet app (`services/field-ops`) replaces. Converting on
-Linux is not started (see section 8).
+1. Open **Convert** and choose the station's raw files, as they came from the receiver.
+   One station at a time, at most 200 MB, which is about four months of 15-second data.
+2. Give the station code and your initials, and choose the station file (`.STA`) to
+   check the receiver and antenna against. Check the code: every day is written under
+   it, and nothing checks that the files are from that station.
+3. Press **Send and convert**, and keep the page open until it says the files are stored
+   on gps3: closing it before then stops the sending, and nothing is kept. After that you
+   can close it. A few days convert in seconds; a few months take minutes.
+4. Open the conversion from the list. Each day shows its number of epochs, what was
+   checked, and how it compares with the team's file for that day. Click the file name
+   to download the RINEX and look at it.
+5. Tick the days you want and press **Accept**. To turn days down, give a reason and
+   press **Reject**. A decision can't be changed.
+
+An accepted day is ready for the maintainer to stage into a campaign on gps3. A day
+nobody has accepted is never used in a run.
+
+**The raw files are never deleted.** gps3 keeps every raw file you send, unchanged,
+also after it has been converted. Keep your own copy as you do today.
+
+**A held day** was not written, and the page says why:
+
+| Reason given | What to do |
+|---|---|
+| The date can't be confirmed, or is 1024 weeks early | Open **Convert the same raw files again**, and give the year the data is from |
+| The receiver or antenna differs from the station file | Find out which is right. If the station file is, convert again with **Write the station file's antenna** ticked. If not, tell the maintainer |
+| Anything else | Tell the maintainer, with the station and the day |
+
+**Putting accepted days on the file server.** gps3 can't write there, so whoever sent
+the raw files does this:
+
+1. On the Convert page, go to **To upload to the file server**.
+2. Under **New days**, download the station's zip, unpack it, and upload the files to
+   the file server, in the folder where that year's files are. gps3's copy of the file
+   server can be some days behind, so if the server already has a file for a day, don't
+   replace it: ask whoever keeps the file server.
+3. **Would replace a file already there** lists days the file server has with other
+   observations. Ask whoever keeps the file server before replacing any of them.
+
+A day leaves the list once it shows in gps3's own copy of the file server, which can be
+some days behind.
+
+**For campaign stations, nothing changes yet.** Their antenna heights come from paper
+log sheets, which the field-ops logsheet app (`services/field-ops`) replaces. Convert
+as the 5.2 work instruction says, then give the daily RINEX files to the maintainer to
+put in gps3's DATAPOOL.
 
 ## 5. Bernese processing (5.2 §5), step by step
 

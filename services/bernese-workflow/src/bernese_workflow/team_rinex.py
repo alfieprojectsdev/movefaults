@@ -65,7 +65,8 @@ def find_copies(archive: Path, station: str, day: dt.date) -> list[Path]:
     return out
 
 
-def _uncompressed(path: Path, crx2rnx: str) -> bytes:
+def uncompressed(path: Path, crx2rnx: str) -> bytes:
+    """A RINEX 2 file's plain text, whatever it is packed in (.gz, .Z, Hatanaka)."""
     data = path.read_bytes()
     name = path.name
     if name.endswith(".gz"):
@@ -85,10 +86,16 @@ def _uncompressed(path: Path, crx2rnx: str) -> bytes:
     return data
 
 
+def plain_name(name: str) -> str:
+    """The name ``uncompressed`` content goes by: BATU0010.25d.gz is BATU0010.25o."""
+    name = name.removesuffix(".gz").removesuffix(".Z")
+    return name[:-1] + {"d": "o", "D": "O"}.get(name[-1], name[-1])
+
+
 def observations(path: Path, crx2rnx: str) -> bytes:
     """Everything after the header, uncompressed, with line ends and padding normalised."""
     try:
-        data = _uncompressed(path, crx2rnx)
+        data = uncompressed(path, crx2rnx)
     except (OSError, EOFError, zlib.error) as exc:
         raise Unreadable(f"{path.name}: {exc}") from None
     head, sep, rest = data.partition(_END)

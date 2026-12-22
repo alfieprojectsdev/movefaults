@@ -30,6 +30,8 @@ const screens: [string, RegExp][] = [
   ['#/c/LUZON/2025/day/36/failure', /Known-errors list/],
   ['#/c/LUZON/2025/day/35/redo', /What will be moved/],
   ['#/c/LUZON/2025/plan?from=35&to=40', /Checks before the run/],
+  ['#/convert', /To upload to the file server/],
+  ['#/convert/job', /Accept 0 day/],
   ['#/known-errors', /The list the run looks failures up in/],
   ['#/c/LUZON/2025/inventory', /RINEX in the datapool/],
   ['#/c/LUZON/2025/stations', /Ocean loading \(BLQ\)/],

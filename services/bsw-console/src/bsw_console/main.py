@@ -32,12 +32,19 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import (
+    FileResponse,
+    JSONResponse,
+    PlainTextResponse,
+    Response,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
 
 from . import (
     actions,
     board,
+    conversions,
     equipment,
     inventory,
     outliers,
@@ -376,6 +383,72 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def run_stop(request: Request) -> JSONResponse:
         return await gated(request, actions.stop)
 
+    # The Convert page (conversions.py): raw files to RINEX, through the analysis
+    # worker. Its writes pass the same gate as the run buttons.
+    server_list = conversions.ServerList()
+
+    def signed_in(request: Request) -> str:
+        user = who(request)
+        if not user:  # these lists name people, as the board does
+            raise HTTPException(403, "Sign in to see conversions.")
+        return user
+
+    @app.get("/api/conversions")
+    def conversion_list(request: Request) -> dict:
+        return conversions.listing(s, signed_in(request))
+
+    @app.post("/api/conversions")
+    async def convert(request: Request) -> JSONResponse:
+        user = who(request)
+        conversions.gate(s, user)
+        _same_origin(request, "application/octet-stream")
+        return JSONResponse(await conversions.receive(s, user, request.stream()), status_code=202)
+
+    @app.get("/api/conversions/{job}")
+    def conversion(request: Request, job: str) -> dict:
+        return conversions.detail(s, signed_in(request), job)
+
+    @app.get("/api/conversions/{job}/days/{date}/rinex")
+    def conversion_day(request: Request, job: str, date: str) -> Response:
+        signed_in(request)
+        return _download(*conversions.day_file(s, job, date))
+
+    @app.post("/api/conversions/{job}/again")
+    async def convert_again(request: Request, job: str) -> JSONResponse:
+        user = who(request)
+        conversions.gate(s, user)
+        body = await _json_body(request)
+        return JSONResponse(conversions.again(s, user, job, body), status_code=202)
+
+    @app.post("/api/conversions/{job}/{decision}")
+    async def decide_days(request: Request, job: str, decision: str) -> JSONResponse:
+        kind = {"accept": conversions.ACCEPT, "reject": conversions.REJECT}.get(decision)
+        if kind is None:
+            raise HTTPException(404)
+        user = who(request)
+        conversions.gate(s, user)
+        body = await _json_body(request, MAX_DECISION_BYTES)
+        return JSONResponse(conversions.decide(s, user, job, kind, body), status_code=202)
+
+    # Accepted days still to be put on the file server, which gps3 never writes to:
+    # a person downloads them here and uploads them there.
+    @app.get("/api/file-server")
+    def file_server(request: Request) -> dict:
+        signed_in(request)
+        return server_list.view(s)
+
+    @app.get("/api/file-server/{station}/{state}.zip")
+    def file_server_zip(request: Request, station: str, state: str) -> StreamingResponse:
+        signed_in(request)
+        code = _station_code(station) or ""
+        if not conversions.STATES.fullmatch(state):
+            raise HTTPException(404)
+        return StreamingResponse(
+            server_list.archive(s, code, state),
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{code}_{state}.zip"'},
+        )
+
     @app.get("/api/worker")
     def worker(request: Request) -> dict:
         return {
@@ -402,6 +475,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 
 MAX_PLAN_BYTES = 4096
+MAX_DECISION_BYTES = 16_384  # a year of days and a reason
 MAX_BLQ_REPLY_BYTES = 2_000_000  # an Onsala reply for a few hundred stations
 _PLAN_FIELDS = {"name", "campaign", "year", "from", "to", "pcf", "skipped", "rnxgra"}
 
@@ -413,17 +487,29 @@ def _same_origin_json(request: Request, max_bytes: int = MAX_PLAN_BYTES) -> None
     preflight. application/json needs one, and no CORS policy here allows it.
     An Origin or Sec-Fetch-Site naming another site is refused outright.
     """
+    _same_origin(request, "application/json")
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > max_bytes:
+        raise HTTPException(413, f"a request body is at most {max_bytes} bytes")
+
+
+def _download(name: str, content: bytes) -> Response:
+    return Response(
+        content,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
+def _same_origin(request: Request, content_type: str) -> None:
     ctype = request.headers.get("content-type", "").split(";")[0].strip().lower()
-    if ctype != "application/json":
-        raise HTTPException(415, "send application/json")
+    if ctype != content_type:
+        raise HTTPException(415, f"send {content_type}")
     if request.headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none"):
         raise HTTPException(403, "cross-site request refused")
     origin = request.headers.get("origin")
     if origin is not None and urlsplit(origin).netloc != request.headers.get("host", ""):
         raise HTTPException(403, "cross-origin request refused")
-    declared = request.headers.get("content-length")
-    if declared and declared.isdigit() and int(declared) > max_bytes:
-        raise HTTPException(413, f"a request body is at most {max_bytes} bytes")
 
 
 def _valid_plan(s: Settings, body: object) -> dict:

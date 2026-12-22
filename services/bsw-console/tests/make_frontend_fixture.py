@@ -16,10 +16,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+from bernese_workflow import analysis_queue, raw_uploads  # noqa: E402
 from bsw_console.main import create_app  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from conftest import build  # noqa: E402
+from conftest import build, conversion_settings, run_analysis_worker, team_day  # noqa: E402
 
 REPO = HERE.parents[2]
 OUT = HERE.parent / "frontend" / "src" / "__fixtures__" / "api.json"
@@ -47,6 +48,30 @@ URLS = [
 ]
 
 
+def conversions(tree: Path) -> dict:
+    """The Convert page: one finished job, and one day accepted that the team has shorter."""
+    s = conversion_settings(build(tree), tree)
+    (s.archive / "2021").mkdir()
+    (s.archive / "2021" / "APAR0550.21o").write_text(team_day(5))
+    q = analysis_queue.analysis_queue(s.analysis_state)
+    with raw_uploads.Incoming(q.ensure().root) as up:
+        with up.file("APAR055a.m00") as f:
+            f.write(b"raw")
+        upload = up.finish()
+    job = analysis_queue.make_request("convert", "abc", station="APAR", upload_id=upload, operator="abc")
+    q.submit(job)
+    run_analysis_worker(s)
+    q.submit(analysis_queue.make_request("convert-accept", "abc", job=job["id"], dates=["2021-02-24"]))
+    run_analysis_worker(s)
+    client = TestClient(create_app(s), headers={"X-Remote-User": "abc"})
+    urls = {
+        "/api/conversions": "/api/conversions",
+        "/api/conversions/job": f"/api/conversions/{job['id']}",
+        "/api/file-server": "/api/file-server",
+    }
+    return {name: client.get(url).raise_for_status().json() for name, url in urls.items()}
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         client = TestClient(create_app(build(Path(tmp))))
@@ -58,6 +83,9 @@ def main() -> None:
                 r.text.replace(tmp, "/srv/bsw").replace(str(REPO), ".")
             )
         data["/api/plans"] = {"plans": []}
+    with tempfile.TemporaryDirectory() as tmp:
+        text = json.dumps(conversions(Path(tmp)))
+        data |= json.loads(text.replace(tmp, "/srv/bsw"))
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(data, indent=1) + "\n")
     print(f"wrote {OUT}")

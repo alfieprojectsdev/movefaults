@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 from bernese_workflow import analysis_queue as aq
 from bernese_workflow import analysis_worker as aw
-from bernese_workflow import run_queue, team_rinex
+from bernese_workflow import raw_uploads, run_queue, team_rinex
 from bernese_workflow.analysis_queue import ACCEPT, CONVERT, REJECT, InvalidRequest
 from bernese_workflow.run_queue import Queue, read_json
 
@@ -251,7 +251,10 @@ def test_state_directory_may_be_relative(env, monkeypatch):
 
 def test_upload_must_exist_and_hold_only_raw_files(env):
     gone = env.convert(upload_id=run_queue.new_id())
-    odd = env.convert(upload_id=env.upload("APAR055a.m00", "notes.txt"))
+    mixed = env.upload()
+    (env.q.root / "uploads" / mixed).chmod(0o755)
+    (env.q.root / "uploads" / mixed / "notes.txt").write_text("not raw")
+    odd = env.convert(upload_id=mixed)
     linked = env.upload()
     (env.q.root / "uploads" / linked).chmod(0o755)
     os.symlink("/etc/passwd", env.q.root / "uploads" / linked / "APAR056a.m00")
@@ -680,10 +683,8 @@ def test_upload_is_a_checked_copy_that_leaves_the_original_alone(env, monkeypatc
     copy = env.q.root / "uploads" / aw.import_files(env.q, [raw]) / raw.name
     assert (copy.read_bytes(), copy.stat().st_mtime) == (b"raw", 1_000_000_000)
 
-    def damaged(src, dst):
-        Path(dst).write_bytes(b"ra")
-
-    monkeypatch.setattr(aw.shutil, "copy2", damaged)
+    write = raw_uploads._IncomingFile.write
+    monkeypatch.setattr(raw_uploads._IncomingFile, "write", lambda f, data: write(f, data[:-1]))
     with pytest.raises(OSError, match="does not match"):
         aw.import_files(env.q, [raw])
     assert list((env.q.root / "uploads").iterdir()) == [copy.parent]
@@ -713,3 +714,58 @@ def test_find_copies_looks_where_the_team_files_days_out_of_place(tmp_path, fold
     there.parent.mkdir()
     there.write_bytes(b"x")
     assert team_rinex.find_copies(tmp_path, "AGUS", dt.date(2021, 2, 24)) == [there]
+
+
+# --- where raw files are kept: uploads/ may be a link to another disk ---------------------
+
+
+def test_uploads_may_be_a_link_to_another_disk(env):
+    disk = env.tmp / "archive-disk" / "raw-uploads"
+    disk.mkdir(parents=True)
+    (env.q.root / "uploads").symlink_to(disk)
+    req = env.convert()
+    env.drain()
+    assert env.result(req)["outcome"] == "converted"
+    assert [p.name for p in disk.iterdir()] == [req["upload_id"]]
+
+
+def test_uploads_disk_not_mounted_refuses_and_fills_nothing_else(env, capsys):
+    """The link points at nothing: no folder may be made for it on the system disk."""
+    disk = env.tmp / "archive-disk" / "raw-uploads"
+    disk.mkdir(parents=True)
+    (env.q.root / "uploads").symlink_to(disk)
+    waiting = env.convert()
+    job = converted(env)
+    disk.rename(env.tmp / "unmounted")
+    with pytest.raises(raw_uploads.UploadsUnavailable, match="is its disk mounted"):
+        env.upload()
+    # The worker still starts, and an accept, which needs no upload, still runs.
+    accept = env.decide(ACCEPT, job, "2021-02-24")
+    late = env.convert(upload_id=waiting["upload_id"])
+    env.drain()
+    assert env.result(accept)["outcome"] == "accepted"
+    assert "is its disk mounted" in env.result(late)["detail"]
+    assert not disk.exists()
+
+
+@pytest.mark.parametrize(
+    "names", [["-x.T02"], ["a b.T02"], ["../a.T02"], [".a.T02"], ["a.T02", "A.T02"], ["a.txt"], []]
+)
+def test_raw_file_names_that_are_refused(names):
+    with pytest.raises(InvalidRequest):
+        raw_uploads.check_names(names)
+
+
+def test_upload_that_does_not_finish_leaves_nothing(env):
+    with pytest.raises(RuntimeError), raw_uploads.Incoming(env.q.root) as up:
+        with up.file("a.T02") as f:
+            f.write(b"raw")
+        raise RuntimeError("the browser went away")
+    assert list((env.q.root / "uploads").iterdir()) == []
+
+
+def test_plain_name():
+    names = ["BATU0010.25d.gz", "batu0010.25D.Z", "BATU0010.25o", "BATU0010.25o.gz"]
+    assert [team_rinex.plain_name(n) for n in names] == [
+        "BATU0010.25o", "batu0010.25O", "BATU0010.25o", "BATU0010.25o",
+    ]  # fmt: skip
