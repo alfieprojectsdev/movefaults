@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-from bernese_workflow import analysis_queue
+from bernese_workflow import analysis_queue, run_queue
 from bernese_workflow import analysis_worker as aw
 from bsw_console import conversions
 from bsw_console.main import create_app
@@ -402,3 +402,59 @@ def test_the_server_list_says_when_the_disk_is_missing(page):
     s = dataclasses.replace(page.s, datapool=page.s.datapool / "not-mounted")
     r = TestClient(create_app(s)).get("/api/file-server", headers=ME)
     assert r.status_code == 503
+
+
+def test_a_team_copy_that_could_not_be_read_is_tried_again(page, monkeypatch):
+    page.accepted()
+    team = page.s.archive / "2021"
+    team.mkdir()
+    (team / "APAR0550.21o").write_text(page.tree.team_day(20))
+    real = aw.team_rinex.observations
+
+    def broken(path: Path, crx2rnx: str) -> bytes:
+        if path.is_relative_to(team):
+            raise aw.team_rinex.Unreadable("disk error")
+        return real(path, crx2rnx)
+
+    monkeypatch.setattr(aw.team_rinex, "observations", broken)
+    assert "APAR0550.21o" in [r["file"] for r in page.get("/api/file-server")["rows"]]
+    monkeypatch.setattr(aw.team_rinex, "observations", real)
+    assert "APAR0550.21o" not in [r["file"] for r in page.get("/api/file-server")["rows"]]
+
+
+def test_a_team_copy_that_goes_away_mid_look_costs_only_its_day(page, monkeypatch):
+    page.accepted()
+    real = aw.team_rinex.find_copies
+
+    def find_copies(archive: Path, station: str, day):
+        found = real(archive, station, day)
+        return [archive / "gone"] if f"{day}" == "2021-02-24" else found
+
+    monkeypatch.setattr(aw.team_rinex, "find_copies", find_copies)
+    rows = page.get("/api/file-server")["rows"]
+    assert {r["file"]: r["state"] for r in rows} == {
+        "APAR0550.21o": "unreadable", "APAR0560.21o": "missing",
+    }  # fmt: skip
+
+
+def test_an_upload_that_cannot_be_queued_says_the_files_are_stored(page, monkeypatch):
+    def full(*_a, **_k):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(run_queue.Queue, "submit", full)
+    r = page.send()
+    (upload,) = page.uploads()
+    assert r.status_code == 500
+    assert upload.name in r.json()["detail"] and "Don't send them again" in r.json()["detail"]
+
+
+def test_a_changed_day_is_named_and_the_others_still_download(page):
+    page.accepted()
+    (changed,) = (page.s.datapool / "RINEX2/2021").glob("APAR0550*")
+    changed.write_bytes(gzip.compress(b"edited by hand"))
+    rows = {r["file"]: r for r in page.get("/api/file-server")["rows"]}
+    assert rows["APAR0550.21o"]["state"] == "unreadable"
+    assert "has changed since it was accepted" in rows["APAR0550.21o"]["note"]
+    r = page.http.get("/api/file-server/APAR/missing.zip", headers=ME)
+    with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+        assert z.namelist() == ["APAR0560.21o"]

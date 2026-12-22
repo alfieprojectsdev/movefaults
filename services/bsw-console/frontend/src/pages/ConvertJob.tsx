@@ -148,14 +148,18 @@ function Again({ c }: { c: Conversion }) {
     year: c.settings.year ? String(c.settings.year) : '',
   })
   const [err, setErr] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   const problem = settingsProblem(f)
   const go = async () => {
+    setBusy(true) // a second click would queue a second conversion
     let r
     try {
       r = await post<{ queued?: string; detail?: unknown }>(`/api/conversions/${c.id}/again`, settingsBody(f))
     } catch {
       setErr(BROKEN)
       return
+    } finally {
+      setBusy(false)
     }
     if (r.ok && r.body.queued) window.location.hash = href.conversion(r.body.queued)
     else setErr(answerText(r.status, r.body))
@@ -166,7 +170,7 @@ function Again({ c }: { c: Conversion }) {
       <form className="f" style={{ marginTop: 12 }} onSubmit={(e) => { e.preventDefault(); go() }}>
         <SettingsFields f={f} set={setF} staFiles={c.sta_files} />
         <div className="row">
-          <button type="submit" className="btn2" disabled={problem !== null || c.blocked_because.length > 0}>Convert again</button>
+          <button type="submit" className="btn2" disabled={busy || problem !== null || c.blocked_because.length > 0}>Convert again</button>
           <span className="muted" style={{ fontSize: 13 }}>{problem ?? 'This conversion and its decisions stay as they are.'}</span>
         </div>
         {err && <div className="banner warn" role="alert">{err}</div>}
@@ -182,6 +186,7 @@ export default function ConvertJob({ job }: { job: string }) {
   if (!c) return <Loading what="the conversion" />
   return (
     <>
+      {error && <Failed error={error} />}
       <div className="titlebar">
         <div>
           <span className="crumb"><a href={href.convert()}>Convert</a> / {c.station}</span>

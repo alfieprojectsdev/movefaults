@@ -100,6 +100,8 @@ def _submit(s: Settings, kind: str, user: str, **fields: Any) -> dict:
         queue(s).submit(req)
     except InvalidRequest as exc:
         raise HTTPException(422, _sentence(str(exc))) from None
+    except OSError as exc:  # the queue is on the system disk, not where raw files are kept
+        raise HTTPException(500, f"The request could not be queued: {exc}") from None
     return {"queued": req["id"], "kind": kind, "by": user}
 
 
@@ -427,7 +429,15 @@ async def receive(s: Settings, user: str, chunks: AsyncIterator[bytes]) -> dict:
     except HTTPException:
         await body.drain(MAX_UPLOAD_BYTES)
         raise
-    return {**_submit(s, CONVERT, user, upload_id=upload_id, **fields), "files": len(files)}
+    try:
+        return {**_submit(s, CONVERT, user, upload_id=upload_id, **fields), "files": len(files)}
+    except HTTPException as exc:
+        # Sent again, the same files would be kept for good a second time.
+        raise HTTPException(
+            exc.status_code,
+            f"{exc.detail} The raw files are stored on gps3 as upload {upload_id}, but no "
+            "conversion is queued. Don't send them again: tell the maintainer.",
+        ) from None
 
 
 def again(s: Settings, user: str, job: str, form: dict) -> dict:
@@ -489,6 +499,7 @@ class ServerList:
 
     def __init__(self) -> None:
         self._known: dict[tuple, list[team_rinex.Comparison]] = {}
+        self._digests: dict[tuple, str] = {}
         self._lock = threading.Lock()  # two people asking at once: one works, one waits
 
     def _compare(
@@ -497,16 +508,48 @@ class ServerList:
         copies = team_rinex.find_copies(archive, station, day)
         if not copies:  # quick, and the answer that changes when the file is uploaded
             return team_rinex.compare(ours, archive, station, day, crx2rnx)
-        key = tuple((str(p), st.st_size, st.st_mtime_ns) for p in (ours, *copies) for st in [p.stat()])
-        if key not in self._known:
-            self._known[key] = team_rinex.compare(ours, archive, station, day, crx2rnx)
-        return self._known[key]
+        try:
+            key = tuple(
+                (str(p), st.st_size, st.st_mtime_ns) for p in (ours, *copies) for st in [p.stat()]
+            )
+        except OSError as exc:  # replaced or removed since it was found: this day only
+            raise team_rinex.Unreadable(str(exc)) from None
+        if key in self._known:
+            return self._known[key]
+        found = team_rinex.compare(ours, archive, station, day, crx2rnx)
+        # A copy that could not be read (a tool missing, a disk error) may be readable
+        # next time with the file unchanged, so that answer is not kept.
+        if not any(c.note for c in found):
+            self._known[key] = found
+        return found
 
     def rows(self, s: Settings) -> list[dict]:
         if not s.datapool.is_dir():
             raise HTTPException(503, f"$D ({s.datapool}) is not there; is its disk mounted?")
         with self._lock:
-            return aw.pending_returns(rinex2(s), s.archive, aw.default_crx2rnx(), self._compare)
+            rows = aw.pending_returns(rinex2(s), s.archive, aw.default_crx2rnx(), self._compare)
+            return [self._as_accepted(rinex2(s), r) for r in rows]
+
+    def _as_accepted(self, folder: Path, row: dict) -> dict:
+        """``row``, or the same row as unreadable when its file isn't the one accepted.
+
+        Found only while a zip is being sent, one such day would break the station's
+        whole download, and nothing on the page would say which day or why.
+        """
+        if row["state"] == "unreadable":
+            return row
+        path = folder / row["file"]
+        try:
+            st = path.stat()
+            key = (str(path), st.st_size, st.st_mtime_ns)
+            if key not in self._digests:
+                self._digests[key] = aw.sha256(path)
+        except OSError as exc:
+            return {**row, "state": "unreadable", "note": str(exc), "team": []}
+        if self._digests[key] == row["sha256"]:
+            return row
+        note = f"{row['file']} has changed since it was accepted"
+        return {**row, "state": "unreadable", "note": note, "team": []}
 
     def view(self, s: Settings) -> dict:
         rows = [

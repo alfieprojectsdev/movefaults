@@ -209,6 +209,32 @@ it.each([
   expect(screen.getByText(/Every day is written as BATU/)).toBeTruthy()
 })
 
+it('says so when the page can no longer be refreshed', async () => {
+  const answers: Record<string, unknown> = { '/api/conversions/J1': conversion() }
+  serve(answers)
+  render(<ConvertJob job="J1" />)
+  await settle()
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) =>
+    init?.method === 'POST'
+      ? new Response('{}', { status: 202 })
+      : new Response(JSON.stringify({ detail: 'No such conversion.' }), { status: 404 })))
+  fireEvent.click(screen.getByLabelText('Choose 2025-04-08'))
+  fireEvent.click(button(/Accept 1 day/))
+  await settle()
+  expect(screen.getByText(/No such conversion/)).toBeTruthy()
+  expect(screen.getByText('BATU0980.25o')).toBeTruthy()
+})
+
+it('queues one conversion when Convert again is clicked twice', async () => {
+  const calls = serve({ '/api/conversions/J1': conversion() })
+  render(<ConvertJob job="J1" />)
+  await settle()
+  fireEvent.click(button(/Convert again/))
+  fireEvent.click(button(/Convert again/))
+  await settle()
+  expect(calls).toHaveLength(1)
+})
+
 it('says so when a decision gets no answer, and lets it be tried again', async () => {
   serve({ '/api/conversions/J1': conversion() }, () => { throw new TypeError('Failed to fetch') })
   render(<ConvertJob job="J1" />)
