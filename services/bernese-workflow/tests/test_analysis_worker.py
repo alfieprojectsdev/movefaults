@@ -333,6 +333,40 @@ def test_unreadable_team_copy_does_not_fail_the_job(env, content):
     assert "could not be read" in team["2021-02-24"][0]["note"]
 
 
+def test_missing_archive_is_not_reported_as_the_team_having_no_copy(env):
+    env.archive.rmdir()
+    req = env.convert()
+    env.drain()
+    assert env.result(req)["outcome"] == "converted"
+    team = json.loads((env.q.root / "jobs" / req["id"] / "team.json").read_text())
+    assert "is not there" in team["2021-02-24"]["error"]
+    env.decide(ACCEPT, req["id"], "2021-02-24")
+    env.drain()
+    (r,) = aw.pending_returns(env.rinex2, env.archive, "none")
+    assert r["state"] == "unreadable" and "is not there" in r["note"]
+
+
+def test_stop_during_the_team_comparison_keeps_the_conversion(env, monkeypatch):
+    days = [OK_DAY, {**OK_DAY, "date": "2021-02-25", "name": "APAR0560.21o.gz"}]
+    env.plan(days=days)
+    req = env.convert()
+    w = env.worker()
+    calls = []
+
+    def compare(*a):
+        calls.append(a)
+        w.request_exit("SIGTERM")
+        return []
+
+    monkeypatch.setattr(team_rinex, "compare", compare)
+    with w:
+        assert w.step() == "ran"
+    assert len(calls) == 1
+    assert env.result(req)["outcome"] == "converted"
+    team = json.loads((env.q.root / "jobs" / req["id"] / "team.json").read_text())
+    assert "stopping" in team["2021-02-25"]["error"]
+
+
 # --- accept and reject ------------------------------------------------------------------------------
 
 
@@ -518,6 +552,18 @@ def test_accepted_day_is_listed_until_the_team_has_it(env):
     assert states() == []
 
 
+def test_day_removed_from_rinex2_is_not_listed_as_one_to_upload(env, capsys, monkeypatch):
+    job = converted(env)
+    env.decide(ACCEPT, job, "2021-02-24")
+    env.drain()
+    (env.rinex2 / "2021/APAR0550.21o.gz").unlink()
+    (r,) = aw.pending_returns(env.rinex2, env.archive, "none")
+    assert r["state"] == "unreadable"
+    monkeypatch.setenv("D", str(env.datapool))
+    assert aw.main(["returns", "--archive", str(env.archive)]) == 0
+    assert "no longer in" in capsys.readouterr().out
+
+
 # --- raw files are never deleted -----------------------------------------------------------------------------
 
 
@@ -572,6 +618,11 @@ def test_command_line_queues_and_lists(env, capsys, monkeypatch):
     assert "waiting for a decision: 2021-02-24" in capsys.readouterr().out
     before = list((env.q.root / "uploads").iterdir())
     assert aw.main([*state, "convert", "toolong", str(raw), "--operator", "ABC"]) == 2
+    long = ["--operator", "ABC", "--reason", "x" * 2001]
+    assert aw.main([*state, "convert", "apar", str(raw), *long]) == 2
+    notes = env.tmp / "notes.txt"
+    notes.write_text("x")
+    assert aw.main([*state, "convert", "apar", str(raw), str(notes), "--operator", "ABC"]) == 2
     assert list((env.q.root / "uploads").iterdir()) == before  # refused before the copy
     assert aw.main([*state, "reject", job, "2021-02-24", "--by", "ABC"]) == 2  # no reason
     assert aw.main([*state, "run", "--once"]) == 2  # $D not set

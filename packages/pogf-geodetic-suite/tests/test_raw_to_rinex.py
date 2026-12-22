@@ -341,3 +341,39 @@ def test_a_rolled_over_receiver_is_held_then_redated_with_year(tmp_path):
     # the file's last epoch, alone at 00:00:00 the next day, is not a day
     assert by_date["2017-11-25"].status == "skipped"
     assert "not a day" in by_date["2017-11-25"].reasons[-1]
+
+
+def test_a_survey_stopped_partway_holds_the_file(tmp_path, monkeypatch):
+    """teqc had written one day when it was stopped; the days after it are unknown."""
+    teqc = tmp_path / "teqc"
+    day = f"{'':60}END OF HEADER\\n" + "".join(
+        f" 21  2 24  0 {i:2d}  0.0000000  0  1G01\\n" for i in range(20)
+    )
+    teqc.write_text(
+        f"#!/bin/sh\ncase \"$*\" in *+obs*) printf '{day}' > APAR0550.21o; exec sleep 30;; esac\n"
+    )
+    teqc.chmod(0o755)
+    monkeypatch.setattr(rr, "TOOL_TIMEOUT_S", 1)
+    source = tmp_path / "APAR055a.m00"
+    source.write_bytes(b"raw")
+    raw = rr.RawFile(source, "leica", "0", rr.name_date(source), source=source)
+    work = tmp_path / "work"
+    work.mkdir()
+    rr.check_raw(raw, "APAR", work, rr.Tools(teqc=str(teqc)), today=dt.date(2026, 12, 22))
+    assert list(raw.days) == [dt.date(2021, 2, 24)]
+    assert any("timed out" in p for p in raw.problems)
+
+
+def test_an_unpack_stopped_partway_is_not_read(tmp_path, monkeypatch):
+    runpkr00 = tmp_path / "runpkr00"
+    runpkr00.write_text("#!/bin/sh\necho short > 22841992.tgd\nexec sleep 30\n")
+    runpkr00.chmod(0o755)
+    monkeypatch.setattr(rr, "TOOL_TIMEOUT_S", 1)
+    source = tmp_path / "22841992.T02"
+    source.write_bytes(b"raw")
+    raw = rr.RawFile(source, "trimble", "0", rr.name_date(source))
+    work = tmp_path / "work"
+    work.mkdir()
+    rr._unpack(raw, work, rr.Tools(teqc="none", runpkr00=str(runpkr00)))
+    assert raw.source is None
+    assert any("timed out" in p for p in raw.problems)

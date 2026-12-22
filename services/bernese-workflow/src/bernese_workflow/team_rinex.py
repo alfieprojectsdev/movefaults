@@ -26,7 +26,7 @@ _END = b"END OF HEADER"
 
 
 class Unreadable(Exception):
-    """A RINEX file that could not be decompressed or has no header."""
+    """A RINEX file that could not be decompressed or has no header, or a missing archive."""
 
 
 @dataclass
@@ -104,6 +104,8 @@ def compare(
     ours: Path, archive: Path, station: str, day: dt.date, crx2rnx: str
 ) -> list[Comparison]:
     """``ours`` against each of the team's copies of the day; empty when they have none."""
+    if not archive.is_dir():  # not mounted, or a wrong path: that is not "they have none"
+        raise Unreadable(f"{archive} is not there, so the team's copy can't be checked")
     copies = find_copies(archive, station, day)
     if not copies:
         return []

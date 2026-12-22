@@ -171,13 +171,17 @@ def pending_returns(rinex2: Path, archive: Path, crx2rnx: str) -> list[dict]:
     """Accepted days the team's copy of the file server does not hold yet.
 
     ``state`` is "missing", or "differs" when the team has the day with other
-    observations (the comparison says how many epochs each has).
+    observations (the comparison says how many epochs each has). It is "unreadable"
+    when our own file is damaged or was removed from $D/RINEX2 (there is nothing to
+    upload), or when the archive is not there to compare with.
     """
     out = []
     for r in accepted_days(rinex2).values():
         day = dt.date.fromisoformat(r["date"])
         path = rinex2 / r["file"]
         try:
+            if not path.is_file():
+                raise team_rinex.Unreadable(f"{r['file']} is no longer in {rinex2}")
             found = team_rinex.compare(path, archive, r["station"], day, crx2rnx)
         except team_rinex.Unreadable as exc:
             out.append({**r, "state": "unreadable", "note": str(exc), "team": []})
@@ -451,6 +455,11 @@ class Worker:
         for date, r in job_days(job).items():
             if r["status"] not in WRITTEN:
                 continue
+            if self._exit_reason:
+                # A year of days takes minutes, longer than systemd waits before
+                # SIGKILL, and the finished conversion would be recorded interrupted.
+                out[date] = {"error": "not compared: the worker was stopping"}
+                continue
             try:
                 found = team_rinex.compare(
                     Path(r["output"]), self.archive, station, dt.date.fromisoformat(date),
@@ -652,6 +661,14 @@ def import_files(queue: Queue, files: list[Path]) -> str:
     return upload_id
 
 
+def _refuse_other_files(files: list[Path]) -> None:
+    from pogf_geodetic_suite.conversion.raw_to_rinex import raw_kind
+
+    bad = [p.name for p in files if not p.is_file() or raw_kind(p) is None]
+    if bad:
+        raise InvalidRequest(f"not raw files rinex-convert reads: {', '.join(bad)}")
+
+
 def _waits(q: Queue, done: Path) -> bool:
     job = q.root / "jobs" / done.stem
     try:
@@ -735,10 +752,13 @@ def main(argv: list[str] | None = None) -> int:
                     "year": args.year, "sta": args.sta,
                     "antenna_from_sta": True if args.antenna_from_sta else None,
                 }  # fmt: skip
-                # Checked before the copy, so a refused request leaves no upload.
+                req["reason"] = args.reason
+                # Checked before the copy, so a refused request leaves no upload:
+                # an upload is never deleted.
                 aq.make_request(CONVERT, args.by, upload_id=aq.run_queue.new_id(), **req)
+                _refuse_other_files(args.raw)
                 req["upload_id"] = import_files(q, args.raw)
-                made = aq.make_request(CONVERT, args.by, reason=args.reason, **req)
+                made = aq.make_request(CONVERT, args.by, **req)
             else:
                 kind = ACCEPT if args.cmd == "accept" else REJECT
                 made = aq.make_request(
@@ -760,7 +780,10 @@ def main(argv: list[str] | None = None) -> int:
             team = "; ".join(
                 f"theirs {c['epochs_theirs']} epochs, ours {c['epochs_ours']}" for c in r["team"]
             )
-            print(f"{r['file']}  {r['state']}  accepted by {r['accepted_by']}  {team}".rstrip())
+            print(
+                f"{r['file']}  {r['state']}  accepted by {r['accepted_by']}  "
+                f"{r.get('note') or team}".rstrip()
+            )
         print(f"{len(rows)} accepted day(s) not yet in {args.archive}")
         return 0
 
