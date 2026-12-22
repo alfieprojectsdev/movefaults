@@ -198,3 +198,89 @@ def test_refuses_without_the_datapool_or_any_file(tree, monkeypatch, tmp_path, c
     monkeypatch.delenv("D")
     assert run(src2) == 1
     assert "$D is not set" in capsys.readouterr().err
+
+
+@pytest.fixture
+def accepted(tree):
+    """$D/RINEX2/2024: days converted on gps3 and accepted."""
+    _, _, pool = tree
+    folder = pool / "RINEX2" / "2024"
+    folder.mkdir(parents=True)
+    for n in ("AAAA0020.24o",               # the team has this day, Hatanaka-compressed
+              "BBBB0010.24o",               # and this one, under the same link name
+              "HHHH0010.24o",               # nobody else has these
+              "HHHH0020.24o",
+              "DDDD0010.24o"):              # RINEX 3 has it: never staged
+        (folder / n).write_text("accepted " + n)
+    return folder
+
+
+def both(first, second, *extra):
+    return stage.main(["--year", "2024", "--campaign", "CAMP",
+                       "--rinex2", str(first), "--rinex2", str(second), *extra])
+
+
+def test_several_folders_first_one_wins(tree, accepted, capsys):
+    src2, src3, pool = tree
+    assert both(accepted, src2, "--apply") == 0
+    links = {p.name: p.resolve().parent for p in (pool / "CAMP").iterdir()}
+    assert links == {
+        "AAAA0010.24o": src2, "AAAA0020.24o": accepted, "BBBB0010.24o": accepted,
+        "CCCC0010.24o": src2, "HHHH0010.24o": accepted, "HHHH0020.24o": accepted,
+        "DDDD00PHL_R_20240010000_01D_30S_MO.crx.gz": src3,
+        "EEEE00AUS_R_20240020000_01D_30S_MO.crx.gz": src3,
+    }, "one file per station-day, whatever its packing in the other folder"
+    out = capsys.readouterr().out
+    assert f"4  from {accepted}" in out and f"2  from {src2}" in out
+    named = out.split("though a later folder has them too:")[1]
+    assert "AAAA DOY 002" in named and "BBBB DOY 001" in named
+    assert "HHHH" not in named and "DDDD DOY" not in named, "only days the order decided"
+
+
+def test_the_other_order_only_fills_gaps(tree, accepted, capsys):
+    src2, _, pool = tree
+    assert both(src2, accepted, "--apply") == 0
+    links = {p.name: p.resolve().parent for p in (pool / "CAMP").iterdir()}
+    assert links["AAAA0020.24d.gz"] == src2 and "AAAA0020.24o" not in links
+    assert links["BBBB0010.24o"] == src2
+    assert links["HHHH0010.24o"] == accepted
+    assert f"taken from {src2} though" in capsys.readouterr().out
+
+
+def test_an_accepted_day_replacing_a_staged_one_needs_prune(tree, accepted, capsys):
+    src2, _, pool = tree
+    dest = pool / "CAMP"
+    assert run(src2, "--apply") == 0
+    assert both(accepted, src2, "--apply") == 1
+    assert "AAAA0020.24d.gz. --prune removes them" in capsys.readouterr().err
+    assert both(accepted, src2, "--apply", "--prune") == 0
+    assert not (dest / "AAAA0020.24d.gz").is_symlink()
+    assert (dest / "AAAA0020.24o").resolve().parent == accepted
+    assert (dest / "BBBB0010.24o").resolve().parent == accepted, "repointed"
+    assert "1 repointed" in capsys.readouterr().out
+
+
+def test_two_files_in_the_winning_folder_are_still_ambiguous(tree, accepted, capsys):
+    src2, _, pool = tree
+    (accepted / "bbbb0010.24o").write_text("a second one")
+    assert both(accepted, src2, "--apply") == 1
+    assert "AMBIGUOUS BBBB DOY 001" in capsys.readouterr().out
+    assert not (pool / "CAMP").exists()
+    assert both(src2, accepted, "--apply") == 0, "the losing folder's files are not a choice"
+
+
+def test_a_wrong_or_repeated_folder_among_several_is_refused(tree, accepted, tmp_path, capsys):
+    src2, _, pool = tree
+    wrong_year = tmp_path / "2023"
+    wrong_year.mkdir()
+    (wrong_year / "AAAA0010.23o").write_text("x")
+    assert both(src2, wrong_year, "--apply") == 1
+    assert f"{wrong_year} holds no 2024 daily RINEX 2 files" in capsys.readouterr().err
+    assert both(src2, src2 / ".." / src2.name, "--apply") == 1
+    assert "given twice" in capsys.readouterr().err
+    assert both(src2, tmp_path / "nowhere", "--apply") == 1
+    assert not (pool / "CAMP").exists()
+
+
+def test_day_list():
+    assert stage.day_list([1, 2, 3, 7, 9, 10]) == "001-003 007 009-010"

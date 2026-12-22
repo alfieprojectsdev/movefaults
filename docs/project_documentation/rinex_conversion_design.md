@@ -242,7 +242,8 @@ The BSW 5.2 runs don't change. Two things for the Convert page:
      `/srv/gnss-archive` is never edited.
    - So accepted files would go to a new folder under the DATAPOOL, for
      example `$D/RINEX2/<year>/`. That folder is passed to
-     `stage_year_obs.py --rinex2`.
+     `stage_year_obs.py --rinex2`, which can be given more than once, first
+     folder winning, so accepted days and the file-server copy stage together.
    - That makes gps3 hold RINEX the file server doesn't have. Should a day
      converted on gps3 also go back to the team for upload, and who does it?
 

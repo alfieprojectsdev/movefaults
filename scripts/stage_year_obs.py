@@ -15,12 +15,18 @@ Every daily file for the year, one per station-day:
 
 - RINEX 2 from --rinex2 (a folder of the file-server copy: `<year>/` up to
   2023, the top level from 2024), names `ssssddd0.yyo`, `.yyd`, `.yyd.gz`.
+  Give --rinex2 more than once to stage from several folders: days converted on
+  gps3 and accepted ($D/RINEX2/<year>) with the rest from the file-server copy.
 - RINEX 3 long names from --rinex3 (default $D/RINEX3, where
   fetch_fiducial_obs.sh puts the IGS fiducials).
 
 WHEN A STATION-DAY HAS MORE THAN ONE FILE
 - RINEX 3 wins over RINEX 2, as RNX_COP's own priority list would have it and
   as the 2025 staging did.
+- Among several --rinex2 folders, the one given FIRST wins, whatever the
+  packing. So put $D/RINEX2/<year> first where an accepted day should replace the
+  team's, last where it should only fill a gap. The stations and days where the
+  order decided are printed. The next two rules hold inside one folder.
 - One observation in several packings counts as one station-day (65 of 2024,
   one of 2023). The most direct packing is linked: `.24o` as it is, else the
   Hatanaka-compressed `.24d.gz`, else `.24o.gz`.
@@ -36,6 +42,7 @@ Usage:
         --rinex2 /srv/gnss-archive/datapool/PHIVOLCS/2023              # dry run
     scripts/stage_year_obs.py --year 2023 --campaign PHSUP --rinex2 ... --apply
     ... --exclude PALA --exclude MABN        # stations to leave out
+    ... --rinex2 $D/RINEX2/2025 --rinex2 /srv/gnss-archive/datapool/PHIVOLCS
 
 RUNNING IT AGAIN
 A second run makes what is missing and leaves the rest. When its choices have
@@ -69,6 +76,31 @@ def index_dir(directory: Path, pattern: re.Pattern) -> dict[Key, list[Path]]:
         if m := pattern.match(path.name):
             found[(m[1].upper(), int(m[2]))].append(path)
     return found
+
+
+def first_folder_wins(
+    folders: list[dict[Key, list[Path]]],
+) -> tuple[dict[Key, list[Path]], dict[Key, list[int]]]:
+    """(each station-day's files from the first folder holding it, and for the
+    station-days in more than one folder, the numbers of all that hold it)."""
+    merged: dict[Key, list[Path]] = {}
+    holders: dict[Key, list[int]] = collections.defaultdict(list)
+    for i, found in enumerate(folders):
+        for key, files in found.items():
+            merged.setdefault(key, files)
+            holders[key].append(i)
+    return merged, {key: held for key, held in holders.items() if len(held) > 1}
+
+
+def day_list(doys: list[int]) -> str:
+    """Sorted days as ranges: 001-003 007."""
+    runs: list[list[int]] = []
+    for d in doys:
+        if runs and d == runs[-1][1] + 1:
+            runs[-1][1] = d
+        else:
+            runs.append([d, d])
+    return " ".join(f"{a:03d}" if a == b else f"{a:03d}-{b:03d}" for a, b in runs)
 
 
 def _rank(name: str, pattern: re.Pattern) -> int:
@@ -128,7 +160,9 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--year", type=int, required=True)
     ap.add_argument("--campaign", required=True, help="links go to $D/<campaign>")
-    ap.add_argument("--rinex2", type=Path, required=True, help="folder holding the year's RINEX 2 files")
+    ap.add_argument("--rinex2", type=Path, required=True, action="append", metavar="FOLDER",
+                    help="folder holding the year's RINEX 2 files (repeatable: for a "
+                         "station-day in several, the folder given first wins)")
     ap.add_argument("--rinex3", type=Path, help="folder holding RINEX 3 long-name files [default: $D/RINEX3]")
     ap.add_argument("--from", dest="first", type=int, default=1)
     ap.add_argument("--to", dest="last", type=int, default=366)
@@ -148,16 +182,28 @@ def main(argv: list[str] | None = None) -> int:
     datapool = Path(os.environ["D"])
     dest = datapool / args.campaign
     rinex3_dir = args.rinex3 or datapool / "RINEX3"
-    for d in (args.rinex2, rinex3_dir):
+    for d in (*args.rinex2, rinex3_dir):
         if not d.is_dir():
             print(f"refusing: {d} is not a folder", file=sys.stderr)
             return 1
     # A link holds its target as text, read from the link's own folder: a
     # relative --rinex2 would make links that point nowhere.
-    rinex2_dir, rinex3_dir = args.rinex2.absolute(), rinex3_dir.absolute()
+    rinex2_dirs, rinex3_dir = [d.absolute() for d in args.rinex2], rinex3_dir.absolute()
+    if len({d.resolve() for d in rinex2_dirs}) != len(rinex2_dirs):
+        print("refusing: the same --rinex2 folder is given twice", file=sys.stderr)
+        return 1
     rx2_pattern, rx3_pattern = patterns(args.year)
     exclude = {c.upper() for c in args.exclude}
-    rx2, rx3 = index_dir(rinex2_dir, rx2_pattern), index_dir(rinex3_dir, rx3_pattern)
+    by_folder = [index_dir(d, rx2_pattern) for d in rinex2_dirs]
+    if len(by_folder) > 1:
+        # With one folder a wrong one shows as nothing staged. With several, the
+        # others' files would hide it.
+        for d, found in zip(rinex2_dirs, by_folder, strict=True):
+            if not found:
+                print(f"refusing: {d} holds no {args.year} daily RINEX 2 files", file=sys.stderr)
+                return 1
+    rx2, shared = first_folder_wins(by_folder)
+    rx3 = index_dir(rinex3_dir, rx3_pattern)
     unknown = exclude - {code for code, _ in set(rx2) | set(rx3)}
     if unknown:
         # A mistyped code would otherwise print as excluded and still be staged.
@@ -173,6 +219,21 @@ def main(argv: list[str] | None = None) -> int:
           f"({min(per_day.values(), default=0)} to {max(per_day.values(), default=0)} a day)")
     for kind, n in sorted(used.items()):
         print(f"  {n:>7,}  {kind}")
+    if len(by_folder) > 1:
+        taken = collections.Counter(src.parent for src in links.values())
+        for d in rinex2_dirs:
+            print(f"  {taken[d]:>7,}  from {d}")
+        # Name what the order decided: a wrong order would otherwise run the
+        # other copy of these days and look the same.
+        chosen = set(links.values())
+        won: dict[int, dict[str, list[int]]] = collections.defaultdict(dict)
+        for (code, doy), held in sorted(shared.items()):
+            if chosen.intersection(rx2[code, doy]):
+                won[held[0]].setdefault(code, []).append(doy)
+        for i, stations_won in sorted(won.items()):
+            print(f"  taken from {rinex2_dirs[i]} though a later folder has them too:")
+            for code, doys in stations_won.items():
+                print(f"    {code} DOY {day_list(doys)}")
     from_rinex3 = sorted({m[1] for n, m in zip(links, matches, strict=True) if rx3_pattern.match(n)})
     if from_rinex3:
         # RINEX 3 replaces RINEX 2 by four-character code alone: name them, so a
