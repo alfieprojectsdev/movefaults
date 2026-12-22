@@ -21,7 +21,7 @@ const day = (over: Partial<ConversionDay> = {}): ConversionDay => ({
 })
 const held = day({ date: '2025-04-10', doy: 100, status: 'held', epochs: 0, reasons: ['the date is not confirmed'], file: null, team: null, waiting: false })
 const conversion = (over: Partial<Conversion> = {}): Conversion => ({
-  ...job(), settings: { operator: 'abc', year: null, sta: 'PHSUP', antenna_from_sta: true }, reason: '',
+  ...job(), user: 'abc', settings: { operator: 'abc', year: null, sta: 'PHSUP', antenna_from_sta: true }, reason: '',
   raw_files: ['a.T02'], day_list: [day(), day({ date: '2025-04-09', doy: 99, file: 'BATU0990.25o' }), held],
   unread: [], log: ['done'], pending: [], answered: [], blocked_because: [], sta_files: ['LUZON', 'PHSUP'], ...over,
 })
@@ -141,6 +141,7 @@ it('keeps new days apart from days that would replace the team’s', async () =>
   render(<Convert />)
   await settle()
   expect(screen.getByText('New days (1)')).toBeTruthy()
+  expect(screen.getByText(/if it already has a file for a day, don’t replace it/)).toBeTruthy()
   expect(screen.getByText('Would replace a file already there (1)')).toBeTruthy()
   const links = screen.getAllByRole('link', { name: /Download BATU/ }).map((a) => a.getAttribute('href'))
   expect(links).toEqual(['/api/file-server/BATU/missing.zip', '/api/file-server/BATU/differs.zip'])
@@ -185,7 +186,8 @@ it('does not offer a day already asked about, and shows a refusal by the worker'
 })
 
 it('converts the same files again with other settings and opens the new job', async () => {
-  const calls = serve({ '/api/conversions/J1': conversion() })
+  // Sent first by someone else: the new RINEX carries the initials of whoever converts it.
+  const calls = serve({ '/api/conversions/J1': conversion({ by: 'xyz', settings: { operator: 'xyz', year: null, sta: 'PHSUP', antenna_from_sta: true } }) })
   render(<ConvertJob job="J1" />)
   await settle()
   fireEvent.change(screen.getByLabelText(/Year of the data/), { target: { value: '2018' } })
@@ -195,9 +197,54 @@ it('converts the same files again with other settings and opens the new job', as
   expect(window.location.hash).toBe('#/convert/J2')
 })
 
+it.each([
+  ['PHSUP', /^Date confirmed; receiver and antenna match PHSUP\.STA$/],
+  [null, /^Date confirmed; receiver and antenna not checked$/],
+])('claims only the checks that were made (station file %s)', async (sta, said) => {
+  serve({ '/api/conversions/J1': conversion({ settings: { operator: 'abc', year: null, sta, antenna_from_sta: null } }) })
+  render(<ConvertJob job="J1" />)
+  await settle()
+  expect(screen.getAllByText(said)).toHaveLength(2)
+  expect(screen.queryByText(/station confirmed/)).toBeNull()
+  expect(screen.getByText(/Every day is written as BATU/)).toBeTruthy()
+})
+
+it('says so when a decision gets no answer, and lets it be tried again', async () => {
+  serve({ '/api/conversions/J1': conversion() }, () => { throw new TypeError('Failed to fetch') })
+  render(<ConvertJob job="J1" />)
+  await settle()
+  fireEvent.click(screen.getByLabelText('Choose 2025-04-09'))
+  fireEvent.click(button(/Accept 1 day/))
+  await settle()
+  expect(screen.getByRole('alert').textContent).toMatch(/connection to gps3 broke/)
+  expect(button(/Accept 1 day/).disabled).toBe(false)
+})
+
+it('waits for a slow answer instead of asking again over it', async () => {
+  vi.useFakeTimers()
+  try {
+    let asked = 0
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      asked += 1
+      const state = asked === 1 ? 'running' : 'done'
+      if (asked > 1) await new Promise((r) => setTimeout(r, 10_000))
+      return new Response(JSON.stringify(conversion({ state, day_list: [] })))
+    }))
+    render(<ConvertJob job="J1" />)
+    await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+    expect(screen.getByText('BATU: Converting now')).toBeTruthy()
+    // A second at a time: React puts off its effects until each act() ends.
+    for (let i = 0; i < 14; i++) await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(screen.getByText('BATU: 2 day(s) to decide on')).toBeTruthy()
+    expect(asked).toBe(2)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('puts the comparison with the team’s file in words', () => {
   const team = (state: 'same' | 'differs' | 'unknown', copies: object[] = []) => day({ team: { state, note: 'no disk', copies } as ConversionDay['team'] })
-  expect(teamText(day())).toBe('The team has no file for this day.')
+  expect(teamText(day())).toBe('None in gps3’s copy of the file server.')
   expect(teamText(team('same'))).toBe('Same observations as the team’s file.')
   expect(teamText(team('unknown'))).toBe('Not compared: no disk')
   expect(teamText(team('differs', [{ path: '2021/A.21d.gz', same: false, epochs: 98, ours: 2788, note: '' }])))

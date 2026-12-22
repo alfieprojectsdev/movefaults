@@ -10,7 +10,9 @@ import { answerText } from './Reservations'
 
 const POLL_MS = 3000
 
-/** Read again every few seconds while `on`, so a job's progress shows by itself. */
+/** Read again every few seconds while `on`, so a job's progress shows by itself.
+ * Pass on = false while an answer is on its way: reload() drops it, so an answer slower
+ * than POLL_MS would never be shown. */
 export function usePoll(on: boolean, reload: () => void) {
   const latest = useRef(reload)
   latest.current = reload
@@ -230,6 +232,7 @@ export function ForTheServer() {
         leaves this list once it shows in gps3’s own copy of the file server, which can be some days behind.
       </p>
       <h3 style={{ margin: 0, fontSize: 14 }}>New days ({fresh.length})</h3>
+      {fresh.length > 0 && <p className="muted" style={{ maxWidth: '75ch' }}>None of these is in gps3’s copy. The file server may have been given one since: if it already has a file for a day, don’t replace it. Ask whoever keeps the file server.</p>}
       {fresh.length ? <ServerTable rows={fresh} state="missing" /> : <p className="muted">None to upload.</p>}
       <h3 style={{ margin: 0, fontSize: 14 }}>Would replace a file already there ({replace.length})</h3>
       {replace.length ? (
@@ -250,8 +253,8 @@ export function ForTheServer() {
 }
 
 export default function Convert() {
-  const { data, error, reload } = useApi<ConversionList>('/api/conversions')
-  usePoll(!!data?.jobs.some((j) => j.state !== 'done'), reload)
+  const { data, error, loading, reload } = useApi<ConversionList>('/api/conversions')
+  usePoll(!loading && !!data?.jobs.some((j) => j.state !== 'done'), reload)
   return (
     <>
       <div className="titlebar">

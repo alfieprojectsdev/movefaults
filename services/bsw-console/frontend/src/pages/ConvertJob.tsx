@@ -6,13 +6,16 @@ import { Failed, Loading, TextViewer, When } from './common'
 import { Blocked, outcomeText, settingsBody, settingsProblem, SettingsFields, usePoll, type Settings } from './Convert'
 import { answerText } from './Reservations'
 
+// post() throws when no answer came at all.
+const BROKEN = 'The connection to gps3 broke before it answered. Load this page again to see whether it was queued.'
+
 const n = (x: number | null | undefined) => (x ?? 0).toLocaleString('en')
 
 /** The day against the team's own file, in words. */
 export function teamText(d: ConversionDay): string {
   const t = d.team
   if (!t) return ''
-  if (t.state === 'none') return 'The team has no file for this day.'
+  if (t.state === 'none') return 'None in gps3’s copy of the file server.'
   if (t.state === 'same') return 'Same observations as the team’s file.'
   if (t.state === 'unknown') return `Not compared: ${t.note}`
   return t.copies
@@ -35,7 +38,7 @@ function DayState({ d }: { d: ConversionDay }) {
   return <span className="muted">Not open for a decision</span>
 }
 
-function Days({ job, days, picked, toggle }: { job: string; days: ConversionDay[]; picked: Set<string>; toggle: (dates: string[], on: boolean) => void }) {
+function Days({ job, sta, days, picked, toggle }: { job: string; sta: string | null; days: ConversionDay[]; picked: Set<string>; toggle: (dates: string[], on: boolean) => void }) {
   const open = days.filter((d) => d.waiting).map((d) => d.date)
   const all = open.length > 0 && open.every((x) => picked.has(x))
   return (
@@ -55,7 +58,8 @@ function Days({ job, days, picked, toggle }: { job: string; days: ConversionDay[
               <td><DayState d={d} /></td>
               <td className="num">{n(d.epochs)}</td>
               <td>
-                {d.status === 'ok' && !d.reasons.length && 'Date and station confirmed'}
+                {/* rinex-convert never checks the station code: it writes the one it is given. */}
+                {d.status === 'ok' && !d.reasons.length && `Date confirmed; ${sta ? `receiver and antenna match ${sta}.STA` : 'receiver and antenna not checked'}`}
                 {d.status === 'corrected' && <div>Date corrected</div>}
                 {d.reasons.map((r) => <div key={r}>{r}</div>)}
               </td>
@@ -87,8 +91,15 @@ function Decide({ c, reload }: { c: Conversion; reload: () => void }) {
     })
   const go = async (what: 'accept' | 'reject') => {
     setBusy(true)
-    const r = await post<{ detail?: unknown }>(`/api/conversions/${c.id}/${what}`, { dates: chosen, reason: reason.trim() })
-    setBusy(false)
+    let r
+    try {
+      r = await post<{ detail?: unknown }>(`/api/conversions/${c.id}/${what}`, { dates: chosen, reason: reason.trim() })
+    } catch {
+      setErr(BROKEN)
+      return
+    } finally {
+      setBusy(false)
+    }
     if (r.ok) {
       setErr(null)
       setPicked(new Set())
@@ -110,7 +121,8 @@ function Decide({ c, reload }: { c: Conversion; reload: () => void }) {
           <span><When ts={a.at} />: {a.by}’s {a.kind === 'convert-accept' ? 'accept' : 'reject'} was not carried out in full. {a.detail}</span>
         </div>
       ))}
-      <Days job={c.id} days={days} picked={picked} toggle={toggle} />
+      <span className="muted" style={{ fontSize: 13 }}>Every day is written as {c.station}, the code given with the files. Nothing checks that they are from that station.</span>
+      <Days job={c.id} sta={c.settings.sta} days={days} picked={picked} toggle={toggle} />
       {open.size > 0 && (
         <form className="f" onSubmit={(e) => e.preventDefault()}>
           <label style={{ maxWidth: 560 }}>Reason (needed to reject) <input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} /></label>
@@ -130,7 +142,7 @@ function Decide({ c, reload }: { c: Conversion; reload: () => void }) {
 function Again({ c }: { c: Conversion }) {
   const [f, setF] = useState<Settings>({
     station: c.station,
-    operator: c.settings.operator ?? '',
+    operator: c.user, // written in the RINEX header as who converted it, so not the first job's
     sta: c.settings.sta ?? '',
     antenna: !!c.settings.antenna_from_sta,
     year: c.settings.year ? String(c.settings.year) : '',
@@ -138,7 +150,13 @@ function Again({ c }: { c: Conversion }) {
   const [err, setErr] = useState<string | null>(null)
   const problem = settingsProblem(f)
   const go = async () => {
-    const r = await post<{ queued?: string; detail?: unknown }>(`/api/conversions/${c.id}/again`, settingsBody(f))
+    let r
+    try {
+      r = await post<{ queued?: string; detail?: unknown }>(`/api/conversions/${c.id}/again`, settingsBody(f))
+    } catch {
+      setErr(BROKEN)
+      return
+    }
     if (r.ok && r.body.queued) window.location.hash = href.conversion(r.body.queued)
     else setErr(answerText(r.status, r.body))
   }
@@ -158,8 +176,8 @@ function Again({ c }: { c: Conversion }) {
 }
 
 export default function ConvertJob({ job }: { job: string }) {
-  const { data: c, error, reload } = useApi<Conversion>(`/api/conversions/${job}`)
-  usePoll(!!c && (c.state !== 'done' || c.pending.length > 0), reload)
+  const { data: c, error, loading, reload } = useApi<Conversion>(`/api/conversions/${job}`)
+  usePoll(!loading && !!c && (c.state !== 'done' || c.pending.length > 0), reload)
   if (error && !c) return <Failed error={error} />
   if (!c) return <Loading what="the conversion" />
   return (

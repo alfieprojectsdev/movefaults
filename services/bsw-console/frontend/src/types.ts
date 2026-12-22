@@ -390,6 +390,7 @@ export type ConversionDay = {
   waiting: boolean
 }
 export type Conversion = ConversionSummary & {
+  user: string
   settings: { operator: string | null; year: number | null; sta: string | null; antenna_from_sta: boolean | null }
   reason: string
   raw_files: string[]

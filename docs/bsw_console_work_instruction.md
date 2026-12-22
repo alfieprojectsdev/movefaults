@@ -86,9 +86,11 @@ your PC. The page is new, so until the maintainer says it is running, convert as
 1. Open **Convert** and choose the station's raw files, as they came from the receiver.
    One station at a time, at most 200 MB, which is about four months of 15-second data.
 2. Give the station code and your initials, and choose the station file (`.STA`) to
-   check the receiver and antenna against.
-3. Press **Send and convert**. A few days take seconds; a few months take minutes. You
-   can close the page meanwhile.
+   check the receiver and antenna against. Check the code: every day is written under
+   it, and nothing checks that the files are from that station.
+3. Press **Send and convert**, and keep the page open until it says the files are stored
+   on gps3: closing it before then stops the sending, and nothing is kept. After that you
+   can close it. A few days convert in seconds; a few months take minutes.
 4. Open the conversion from the list. Each day shows its number of epochs, what was
    checked, and how it compares with the team's file for that day. Click the file name
    to download the RINEX and look at it.
@@ -114,7 +116,9 @@ the raw files does this:
 
 1. On the Convert page, go to **To upload to the file server**.
 2. Under **New days**, download the station's zip, unpack it, and upload the files to
-   the file server, in the folder where that year's files are.
+   the file server, in the folder where that year's files are. gps3's copy of the file
+   server can be some days behind, so if the server already has a file for a day, don't
+   replace it: ask whoever keeps the file server.
 3. **Would replace a file already there** lists days the file server has with other
    observations. Ask whoever keeps the file server before replacing any of them.
 

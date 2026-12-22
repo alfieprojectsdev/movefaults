@@ -34,7 +34,7 @@ import re
 import shutil
 import threading
 import zipfile
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -168,11 +168,15 @@ def _ts(iso: object) -> float | None:
 
 def listing(s: Settings, user: str) -> dict:
     q = queue(s)
-    jobs = []
-    for where, paths in (("queue", list(q.pending())), ("active", q.active_files())):
-        for r in map(_read, paths):
+    # A job moves queue -> active -> done while this reads. Each folder is listed only
+    # once the one before it has been read, so a job is seen at least once, and by id,
+    # so one seen twice is shown where it was last. A job missed would drop off the
+    # page, which stops asking when it shows nothing unfinished.
+    jobs: dict[str, dict] = {}
+    for where, folder in (("queue", q.pending), ("active", q.active_files)):
+        for r in map(_read, folder()):
             if r and r.get("kind") == CONVERT:
-                jobs.append(_summary(s, where, r))
+                jobs[r["id"]] = _summary(s, where, r)
     recent = 0
     for p in sorted(q.done.glob("*.json"), reverse=True) if q.done.is_dir() else []:
         r = _read(p)
@@ -182,11 +186,10 @@ def listing(s: Settings, user: str) -> dict:
         if recent < RECENT or r.get("outcome") == aw.CONVERTED:
             one = _summary(s, "done", r)
             if recent < RECENT or one["waiting"]:
-                jobs.append(one)
+                jobs[one["id"]] = one
         recent += 1
-    jobs.sort(key=lambda j: j["id"], reverse=True)
     return {
-        "jobs": jobs,
+        "jobs": [jobs[i] for i in sorted(jobs, reverse=True)],
         "user": user,
         "blocked_because": [m for _, m in gate_failures(s, user)],
         "sta_files": sta_files(s),
@@ -223,6 +226,9 @@ def _relative(path: str, folder: Path) -> str:
 def detail(s: Settings, user: str, job: str) -> dict:
     where, req = _found(s, job)
     folder = _job_dir(s, job)
+    # Before the days: a decision carried out in between then shows as both asked for and
+    # made. Read after them, it would show as neither, and the page would stop asking.
+    pending, answered = _decisions_on(s, job)
     team = _read(folder / "team.json") or {}
     waiting = set(aw.waiting(folder, req)) if where == "done" else set()
     # While the job is still converting its records are half written: show none.
@@ -250,9 +256,9 @@ def detail(s: Settings, user: str, job: str) -> dict:
         for r in (aw.read_jsonl(folder / "out/conversions.jsonl") if where == "done" else [])
         if not r.get("date")
     ]
-    pending, answered = _decisions_on(s, job)
     return {
         **_summary(s, where, req),
+        "user": user,
         "settings": {k: req.get(k) for k in ("operator", "year", "sta", "antenna_from_sta")},
         "reason": req.get("reason", ""),
         "raw_files": req.get("raw_files", []),
@@ -277,15 +283,17 @@ def _decisions_on(s: Settings, job: str) -> tuple[list[dict], list[dict]]:
     """(accept and reject requests still to be carried out, those answered with a refusal)."""
     q = queue(s)
 
-    def ours(paths: list[Path]) -> Iterator[dict]:
+    def ours(paths: Iterable[Path]) -> Iterator[dict]:
         for p in paths:
             r = _read(p)
             if r and r.get("kind") in (ACCEPT, REJECT) and r.get("job") == job:
                 yield r
 
+    # active/ is listed after queue/ has been read, as in listing().
+    waiting = {r["id"]: r for folder in (q.pending, q.active_files) for r in ours(folder())}
     pending = [
         {"kind": r["kind"], "by": r["submitted_by"], "dates": r["dates"]}
-        for r in ours([*q.pending(), *q.active_files()])
+        for r in waiting.values()
     ]
     # Ids sort by time, and a decision comes after its job.
     later = sorted(p for p in q.done.glob("*.json") if p.stem > job) if q.done.is_dir() else []

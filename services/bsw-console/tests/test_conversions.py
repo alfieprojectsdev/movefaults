@@ -276,6 +276,51 @@ def test_a_waiting_job_is_listed_however_old(page, monkeypatch):
     assert [j["id"] for j in page.get("/api/conversions")["jobs"]] == [third, first]
 
 
+def _worker_takes_it_mid_read(page, monkeypatch) -> None:
+    """The worker claims each queued request just before the console reads its file."""
+    real = conversions._read
+
+    def read(path: Path):
+        if path.parent.name == "queue" and path.exists():
+            path.rename(page.root / "active" / path.name)
+        return real(path)
+
+    monkeypatch.setattr(conversions, "_read", read)
+
+
+def test_a_job_the_worker_takes_mid_read_is_still_listed(page, monkeypatch):
+    job = page.send().json()["queued"]
+    _worker_takes_it_mid_read(page, monkeypatch)
+    assert [(j["id"], j["state"]) for j in page.get("/api/conversions")["jobs"]] == [(job, "running")]
+
+
+def test_a_decision_the_worker_takes_mid_read_is_still_pending(page, monkeypatch):
+    job = page.converted()
+    page.post(f"/api/conversions/{job}/accept", {"dates": ["2021-02-24"]})
+    _worker_takes_it_mid_read(page, monkeypatch)
+    assert [p["dates"] for p in page.get(f"/api/conversions/{job}")["pending"]] == [["2021-02-24"]]
+
+
+def test_a_decision_carried_out_mid_read_is_never_lost(page, monkeypatch):
+    """Seen as asked for, made, or both. As neither, the page would stop asking."""
+    job = page.converted()
+    page.post(f"/api/conversions/{job}/accept", {"dates": ["2021-02-24"]})
+    real = aw.job_days
+    calls = []
+
+    def job_days(folder: Path):
+        days = real(folder)
+        calls.append(folder)
+        if len(calls) == 2:  # the read that fills day_list
+            page.tree.run_worker(page.s)
+        return days
+
+    monkeypatch.setattr(aw, "job_days", job_days)
+    d = page.get(f"/api/conversions/{job}")
+    decided = [x["date"] for x in d["day_list"] if x["decision"]]
+    assert len(calls) > 2 and (d["pending"] or decided == ["2021-02-24"])
+
+
 def test_raw_files_outlive_everything_the_page_can_do(page):
     job = page.accepted()
     page.post(f"/api/conversions/{job}/again", {})
