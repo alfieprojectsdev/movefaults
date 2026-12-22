@@ -779,10 +779,19 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     datapool = Path(os.environ["D"])
     if args.cmd == "returns":
+        # Without its disk there is no accepted.jsonl to read, and "0 days" would
+        # say that everything has reached the file server.
+        if not datapool.is_dir():
+            print(f"refused: $D ({datapool}) is not there; is its disk mounted?", file=sys.stderr)
+            return 2
         rows = pending_returns(datapool / "RINEX2", args.archive, default_crx2rnx())
         for r in rows:
             team = "; ".join(
-                f"theirs {c['epochs_theirs']} epochs, ours {c['epochs_ours']}" for c in r["team"]
+                # A copy that could not be read has 0 epochs here, which is not a count.
+                f"theirs ({c['path']}) {c['note']}"
+                if c["note"]
+                else f"theirs {c['epochs_theirs']} epochs, ours {c['epochs_ours']}"
+                for c in r["team"]
             )
             print(
                 f"{r['file']}  {r['state']}  accepted by {r['accepted_by']}  "

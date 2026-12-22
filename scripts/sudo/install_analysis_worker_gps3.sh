@@ -45,6 +45,10 @@ cat > "$UNIT" <<EOF
 [Unit]
 Description=Bernese analysis worker (queued raw-to-RINEX conversions; no BPE)
 After=local-fs.target
+# Both disks are nofail, so local-fs.target does not wait for them. Started first, the
+# worker would refuse a waiting accept because \$D is not there. After= only orders: if a
+# disk is really missing, the worker still starts, and conversions still run.
+After=home-gps3-GPSDATA.mount srv-gnss\x2darchive.mount
 
 [Service]
 User=gps3

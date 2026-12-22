@@ -577,6 +577,27 @@ def test_day_removed_from_rinex2_is_not_listed_as_one_to_upload(env, capsys, mon
     assert "no longer in" in capsys.readouterr().out
 
 
+def test_returns_refuses_while_the_datapool_is_not_mounted(env, capsys, monkeypatch):
+    """No accepted.jsonl to read is not "every day has reached the file server"."""
+    converted(env)
+    monkeypatch.setenv("D", str(env.tmp / "unmounted"))
+    assert aw.main(["returns", "--archive", str(env.archive)]) == 2
+    out = capsys.readouterr()
+    assert "mounted" in out.err and "0 accepted" not in out.out
+
+
+def test_returns_says_when_the_teams_copy_cannot_be_read(env, capsys, monkeypatch):
+    job = converted(env)
+    env.decide(ACCEPT, job, "2021-02-24")
+    env.drain()
+    (env.archive / "2021").mkdir()
+    (env.archive / "2021/APAR0550.21o.gz").write_bytes(b"not gzip")
+    monkeypatch.setenv("D", str(env.datapool))
+    assert aw.main(["returns", "--archive", str(env.archive)]) == 0
+    out = capsys.readouterr().out
+    assert "could not be read" in out and "theirs 0 epochs" not in out
+
+
 # --- raw files are never deleted -----------------------------------------------------------------------------
 
 
