@@ -6,8 +6,11 @@
 - **RINEX 3 output is built too** (`rinex-convert --rinex3`, 2026-12-01), for
   runs that need RINEX 3. **It isn't for production yet:** its L2 labels are
   unconfirmed (*RINEX 3 output* below). RINEX 2 stays the default.
-- **Not built:** the console page and the holding and acceptance step. The
-  queue and worker they need are designed in `analysis_jobs_design.md`.
+- **The holding and acceptance step is built, 2026-12-22,** as
+  `bernese-analysis-worker` (`analysis_jobs_design.md`). It works from the
+  command line. **Not built:** the console page.
+- **Bernese 5.4 imports a converted day, 2026-12-22** (*Import into Bernese 5.4*
+  below).
 - **Tested against the team's RINEX, 2026-12-08** (*Test against the team's
   RINEX* below). That found three faults, now fixed: a receiver past a GPS
   week rollover passed as "ok", one-epoch "days" were written, and the antenna
@@ -193,8 +196,19 @@ with the Windows scripts.
 ## Decisions before building
 
 Decided 2026-12-08 (the maintainer, on the recommendations below): upload
-through the console, RINEX 2, and accepted days to `$D/RINEX2/<year>/`. Who
-returns converted days to the team for the file server is still open.
+through the console, RINEX 2, and accepted days to `$D/RINEX2/<year>/`.
+
+**Who returns converted days to the file server: proposed 2026-12-22, awaiting
+the maintainer.** gps3 lists each accepted day until its own copy of the file
+server holds that day with the same observations (`bernese-analysis-worker
+returns`). Nobody ticks a box. The list is only as current as the last
+`transfer_phivolcs_datapool.py` run.
+
+| Who uploads | For | Against |
+|---|---|---|
+| **The person who uploaded the raw files (recommended)** | already at a PC that reaches the file server, and knows the station; no hand-over between people | has to come back after someone else accepts; the console needs a download button |
+| The person who accepted, through an uploader | the accepting operator answers for the day | a hand-over by message, which is what gets forgotten |
+| gps3 itself, into a drop folder | no manual step | needs a write account on the system of record, and breaks the rule that gps3 never writes there |
 
 1. **Narrow the settled "not ported" entry to campaign data.** Done in this
    change, on the evidence above.
@@ -260,7 +274,21 @@ compared epoch by epoch on L1, L2, C1, P1 and P2.
 **Held correctly:** two MARL days that teqc reads no observations from, and an
 MSBT day whose pieces didn't join.
 
-**Still to do:** import one converted day through Bernese 5.4's RXOBV3.
+## Import into Bernese 5.4, 2026-12-22
+
+APAR 2021 DOY 055 (Leica GRX1200PRO, joined from two raw files) and ISAB 2016 DOY
+061 (Trimble NetRS), each as RINEX 2 and as `--rinex3` RINEX 3. They went through the
+production steps CCRNXO, RNXSMT and RXOBV3, with the panels production runs used, in a
+scratch campaign. PHSUP.STA and PHSUP.ABB were the station files.
+
+- **RINEX 2 imports whole.** Both days run to 23:59:30.
+- **A joined day carries a "new site occupation" event.** teqc writes one (flag 3,
+  no records) where the second raw file starts. CCRNXO warns and keeps every
+  epoch after it. RNXSMT run directly on the file, without CCRNXO, dropped
+  everything after the event (the last 49 minutes of APAR), so keep CCRNXO in front.
+- **RINEX 2 and RINEX 3 give the same observations.** The code and phase files
+  (`.CZO`, `.PZO`) are byte-identical at 180 s for both stations.
+- **The phase labels differ:** see *RINEX 3 output*.
 
 ## RINEX 3 output
 
@@ -300,6 +328,14 @@ The compressed files decompress to the same values.
 **Open before production use: the L2 labels.** The value check proves the
 numbers carried over. It can't prove the labels, and the labels decide which
 biases Bernese applies:
+- **Measured 2026-12-22: Bernese labels the two formats differently.** From RINEX 2
+  it labels `L2` as `L2C` for each satellite that has `C2` and no `P2`, and `L2W` for the
+  rest (APAR 20 and 11 satellites, ISAB 18 and 12). From our RINEX 3 every satellite
+  is `L2W`. `L1` is `L1W` from RINEX 2 and `L1C` from RINEX 3. The code labels agree.
+  In the CODE bias file checked (2023 DOY 010, five satellites), the phase biases of
+  `L2L`, `L2S`, `L2X` and `L2W` are equal, so the label would change nothing there.
+  That file has no `L2C` phase entry. **Likely fix:** write `L2` as `L2X` for
+  satellites without `P2`, then compare one solved day in both formats.
 - **GPS `L2` without `P2`.** On APAR (Leica GRX1200PRO, 2020-21) and ISAB
   (Trimble NetRS, 2016), 56-65% of GPS satellite-epochs have `L2` and `C2` (L2C
   code) but no `P2`. That's about the share of satellites that broadcast L2C.
@@ -309,10 +345,9 @@ biases Bernese applies:
   Bernese prefers `C2W`, which those satellite-epochs lack.
 - **GLONASS `L2P`/`S2P`** is an inference from teqc's GPS documentation.
 
-**Next test:** import one APAR day through Bernese 5.4's RXOBV3 as RINEX 2 and
-as RINEX 3, in a scratch campaign, and compare the observation files. If they
-match, the labels are equivalent for Bernese. If not, the difference shows
-which label to change.
+**Next test:** solve one day in both formats, once the fix above is in, and
+compare the coordinates. RINEX 2 is the production format, so nothing waits on
+this.
 
 ## Tests
 

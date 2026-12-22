@@ -19,6 +19,11 @@ VALIDATION
 Nothing that reads a request trusts it: ``validate`` runs when a request is
 submitted and again when the worker reads it, because anything that can write
 to queue/ can write anything. No field may carry a path.
+
+A SECOND QUEUE
+The analysis worker (analysis_queue.py) keeps its own queue of these files, in
+its own state directory, with its own kinds. ``Queue`` takes the validator, so
+neither worker accepts the other's requests.
 """
 
 from __future__ import annotations
@@ -29,7 +34,7 @@ import json
 import os
 import re
 import secrets
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 REQUEST_VERSION = 1
@@ -93,13 +98,13 @@ def _int(req: dict, key: str, lo: int, hi: int) -> int:
     return v
 
 
-def validate(req: object) -> dict:
-    """Return the request if the worker may act on it, else raise InvalidRequest."""
+def validate_common(req: object, kinds: tuple[str, ...], worker_fields: frozenset[str]) -> dict:
+    """The checks every queue makes: kind, id, who, when, reason, no worker-owned field."""
     if not isinstance(req, dict):
         raise InvalidRequest("a request is a JSON object")
     kind = req.get("kind")
-    if kind not in KINDS:
-        raise InvalidRequest(f"kind must be one of {', '.join(KINDS)}, got {kind!r}")
+    if kind not in kinds:
+        raise InvalidRequest(f"kind must be one of {', '.join(kinds)}, got {kind!r}")
     if not isinstance(req.get("id"), str) or not _ID.fullmatch(req["id"]):
         raise InvalidRequest(f"malformed id {req.get('id')!r}")
     by = req.get("submitted_by")
@@ -111,12 +116,20 @@ def validate(req: object) -> dict:
         raise InvalidRequest(
             f"submitted must be an ISO time, got {req.get('submitted')!r}"
         ) from None
-    owned = sorted(WORKER_FIELDS & req.keys())
+    owned = sorted(worker_fields & req.keys())
     if owned:
         raise InvalidRequest(f"a request may not carry the worker's own fields: {', '.join(owned)}")
     reason = req.get("reason", "")
     if not isinstance(reason, str) or len(reason) > 2000:
         raise InvalidRequest("reason must be text of at most 2000 characters")
+    return req
+
+
+def validate(req: object) -> dict:
+    """Return the request if the BPE worker may act on it, else raise InvalidRequest."""
+    req = validate_common(req, KINDS, WORKER_FIELDS)
+    kind = req["kind"]
+    reason = req.get("reason", "")
     if kind == STOP:
         target = req.get("target")
         if target is not None and (not isinstance(target, str) or not _ID.fullmatch(target)):
@@ -199,10 +212,15 @@ def read_json(path: Path) -> dict:
 
 
 class Queue:
-    """The state directory's request files."""
+    """The state directory's request files. ``validator`` decides what may be queued."""
 
-    def __init__(self, root: Path | str | None = None) -> None:
+    def __init__(
+        self,
+        root: Path | str | None = None,
+        validator: Callable[[object], dict] = validate,
+    ) -> None:
         self.root = Path(root) if root is not None else default_state_dir()
+        self.validator = validator
         self.tmp = self.root / "tmp"
         self.queue = self.root / "queue"
         self.active = self.root / "active"
@@ -217,7 +235,7 @@ class Queue:
 
     def submit(self, req: dict) -> Path:
         """Validate, then write to tmp/ and rename into queue/. Returns the path."""
-        validate(req)
+        self.validator(req)
         self.ensure()
         path = self.queue / f"{req['id']}.json"
         if path.exists() or (self.done / path.name).exists():

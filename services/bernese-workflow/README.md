@@ -141,12 +141,15 @@ cross-check files, which no run reads. The Plan page shows which days lack produ
 
 ## Using it
 
-Seven command-line entry points (root `pyproject.toml`), then the library below them:
+Eight command-line entry points (root `pyproject.toml`), then the library below them:
 
 - `bernese-run-year` plans and runs a range of days as parallel BPE blocks (the
   production BPE step since 2026-11-04);
 - `bernese-worker` runs queued requests one at a time under the BPE lock, and
   `bernese-worker submit` queues one;
+- `bernese-analysis-worker` runs queued raw-to-RINEX conversions beside it, without
+  the BPE lock. `convert` queues raw files, `accept` and `reject` decide each day, and
+  `returns` lists accepted days the file server doesn't have yet;
 - `bernese-check-stations` checks the station files the way Bernese reads them
   (read-only);
 - `bernese-check-equipment` compares the `.STA` equipment with field-ops records

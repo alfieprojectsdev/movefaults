@@ -57,6 +57,8 @@ igs-downloader = "pogf_geodetic_suite.igs_downloader:main"
 bernese-run-year = "bernese_workflow.run_year:main"
 # Runs queued BPE requests one at a time under the BPE lock; `submit` queues one.
 bernese-worker = "bernese_workflow.run_worker:main"
+# Runs queued non-Bernese jobs (raw-to-RINEX conversion), beside bernese-worker.
+bernese-analysis-worker = "bernese_workflow.analysis_worker:main"
 # Emails the person who started a run: started, still running, finished, in trouble.
 bernese-notify = "bernese_workflow.notify:main"
 # Nightly: fetches new CODE products, and reports CONFIG and REF files that differ from AIUB's.
