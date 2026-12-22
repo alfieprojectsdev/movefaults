@@ -664,3 +664,18 @@ def test_find_copies_looks_in_the_year_and_the_top_folder(tmp_path):
     b.touch()
     (tmp_path / "AGUS0021.25o").touch()  # an hourly or second session, not the day
     assert team_rinex.find_copies(tmp_path, "AGUS", day) == [a, b]
+
+
+def test_epochs_before_a_header_inside_the_observations_are_counted():
+    """A team file made by joining files end to end has a second header partway."""
+    epochs = [f" 21  2 24  0 {i:2d}  0.0000000  0  1G01\n" for i in range(3)]
+    obs = epochs[0] + epochs[1] + f"{'':60}END OF HEADER\n" + epochs[2]
+    assert team_rinex._epochs(obs.encode()) == 3
+
+
+@pytest.mark.parametrize("folder", ["2022", "AGUS", "Old sites"])
+def test_find_copies_looks_where_the_team_files_days_out_of_place(tmp_path, folder):
+    there = tmp_path / folder / "AGUS0550.21d.gz"
+    there.parent.mkdir()
+    there.write_bytes(b"x")
+    assert team_rinex.find_copies(tmp_path, "AGUS", dt.date(2021, 2, 24)) == [there]

@@ -377,3 +377,20 @@ def test_an_unpack_stopped_partway_is_not_read(tmp_path, monkeypatch):
     rr._unpack(raw, work, rr.Tools(teqc="none", runpkr00=str(runpkr00)))
     assert raw.source is None
     assert any("timed out" in p for p in raw.problems)
+
+
+def test_a_day_stopped_while_being_written_is_held(tmp_path, monkeypatch):
+    """Every epoch line is there, but the last epoch's observations may not be."""
+    lines = [f" 21  2 24  0 {i:2d}  0.0000000  0  1G01" for i in range(20)]
+    day = f"{'':60}END OF HEADER\\n" + "".join(f"{line}\\n" for line in lines)
+    teqc = tmp_path / "teqc"
+    teqc.write_text(f"#!/bin/sh\nprintf '{day}' > APAR0550.21o\nexec sleep 30\n")
+    teqc.chmod(0o755)
+    monkeypatch.setattr(rr, "TOOL_TIMEOUT_S", 1)
+    source = tmp_path / "APAR055a.m00"
+    date = dt.date(2021, 2, 24)
+    raw = rr.RawFile(source, "leica", "0", rr.name_date(source), source=source)
+    raw.days = {date: {line[:26] for line in lines}}
+    path, reasons, _ = rr.write_day(date, [raw], "APAR", "AP", tmp_path, rr.Tools(teqc=str(teqc)))
+    assert path is None
+    assert "timed out" in reasons[0]

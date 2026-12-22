@@ -46,12 +46,16 @@ class Comparison:
 def find_copies(archive: Path, station: str, day: dt.date) -> list[Path]:
     """The team's files for a station-day: <year>/ or, for recent years, loose at the top.
 
+    Some days are elsewhere (seen 2026-12-22): 105 of BATU's 2025 days are only in 2026/,
+    and BLNA/ and "Old sites"/ (2010 to 2019) hold days of every year together.
+
     Names are tried one by one: the top folder holds tens of thousands of files,
     so listing it for every day would be slow.
     """
     doy, yy = f"{day:%j}0", f"{day:%y}"
     out = []
-    for folder in (archive / f"{day.year}", archive):
+    folders = (f"{day.year}", "", f"{day.year + 1}", station.upper(), "Old sites")
+    for folder in (archive / name for name in folders):
         for code in dict.fromkeys((station.upper(), station.lower())):
             for kind in "odOD":
                 for z in ("", ".gz", ".Z"):
@@ -97,7 +101,9 @@ def observations(path: Path, crx2rnx: str) -> bytes:
 def _epochs(obs: bytes) -> int:
     from pogf_geodetic_suite.conversion.raw_to_rinex import obs_epochs
 
-    return len(obs_epochs(obs.decode("latin-1")))
+    # obs_epochs skips to the first END OF HEADER. The file's own is already gone, and
+    # one inside the observations (files joined end to end) would hide what is before it.
+    return len(obs_epochs("END OF HEADER\n" + obs.decode("latin-1")))
 
 
 def compare(

@@ -694,7 +694,10 @@ def write_day(
         station,
         *(str(r.source) for r in raws),
     ]
-    _run(cmd, cwd=out)
+    r = _run(cmd, cwd=out)
+    # The epoch check below can't see a last epoch whose observations were cut off.
+    if r.returncode == TIMED_OUT:
+        return None, [f"teqc {r.stderr} writing the day"], cmd
     files = [f for f in out.iterdir() if daily_file_date(f.name) == day]
     if len(files) != 1:
         return None, [f"teqc wrote {len(files)} files for the day, expected 1"], cmd
