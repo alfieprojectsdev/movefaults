@@ -35,9 +35,10 @@ Convert page (`rinex_conversion_design.md`) and the modelling pages
 - **Each written day is compared with the team's copy** (`jobs/<id>/team.json`),
   so the person accepting sees whether the team's is shorter, longer or the same.
 
-**Not solved yet:** `stage_year_obs.py` takes one `--rinex2` folder, so a campaign
-can't take accepted days from `$D/RINEX2` and the rest from the file-server copy in
-one staging.
+**Staging accepted days** (2026-12-22): give `stage_year_obs.py` both folders,
+`--rinex2 $D/RINEX2/<year> --rinex2 <the file-server copy's folder>`. For a
+station-day in both, the folder given first wins, and the script prints which
+stations and days that decided.
 
 ## The problem
 
