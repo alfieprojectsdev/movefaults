@@ -475,6 +475,19 @@ def test_day_copied_by_an_accept_that_failed_cannot_be_rejected(env, monkeypatch
     assert len(aw.read_jsonl(env.rinex2 / "accepted.jsonl")) == 1
 
 
+@pytest.mark.parametrize("kind", [ACCEPT, REJECT])
+def test_nothing_is_decided_while_the_datapool_is_not_mounted(env, kind):
+    """Its mount is nofail, so the worker can start without it."""
+    job = converted(env)
+    env.datapool.rename(env.tmp / "unmounted")
+    req = env.decide(kind, job, "2021-02-24", reason="x")
+    env.drain()
+    assert env.result(req)["outcome"] == "refused"
+    assert "mounted" in env.result(req)["detail"]
+    assert not env.datapool.exists()
+    assert aw.undecided(env.q.root / "jobs" / job) == ["2021-02-24"]
+
+
 def test_accept_of_something_that_is_not_a_finished_conversion(env):
     job = converted(env)
     acc = env.decide(ACCEPT, job, "2021-02-24")

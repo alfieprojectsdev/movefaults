@@ -484,6 +484,10 @@ class Worker:
 
     def _decide(self, req: dict, one: Callable[[Path, dict, dict], str]) -> tuple[str, str, dict]:
         """Apply ``one`` to each asked day. A day it refuses doesn't stop the others."""
+        # On gps3 $D is on a nofail mount. Without it, mkdir would make $D/RINEX2 on
+        # the root disk, and the accepted day would vanish when the disk came back.
+        if not self.datapool.is_dir():
+            raise JobError(f"$D ({self.datapool}) is not there; is its disk mounted?")
         job, days = self._job_for(req)
         result: dict[str, str] = {}
         for date in req["dates"]:
