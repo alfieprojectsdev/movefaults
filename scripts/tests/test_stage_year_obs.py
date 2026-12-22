@@ -260,6 +260,26 @@ def test_an_accepted_day_replacing_a_staged_one_needs_prune(tree, accepted, caps
     assert "1 repointed" in capsys.readouterr().out
 
 
+def test_a_rerun_that_changes_a_links_source_names_the_days(tree, accepted, capsys):
+    """Same link name in both folders: nothing goes stale, so the refusal can't catch it."""
+    src2, _, pool = tree
+    link = pool / "CAMP" / "BBBB0010.24o"
+    only_day_1 = ("--from", "1", "--to", "1", "--exclude", "HHHH")
+    assert both(accepted, src2, *only_day_1, "--apply") == 0
+    assert "links there now point" not in capsys.readouterr().out, "nothing was there before"
+    team_only = ("--from", "1", "--to", "1")
+    assert run(src2, *team_only) == 0
+    out = capsys.readouterr().out
+    named = out.split(f"links there now point into {accepted}; this staging takes them from {src2}:")[1]
+    assert "BBBB DOY 001" in named and "AAAA" not in named
+    assert "would repoint 1 links" in out
+    assert link.resolve().parent == accepted, "the dry run changed nothing"
+    assert run(src2, *team_only, "--apply") == 0
+    out = capsys.readouterr().out
+    assert "BBBB DOY 001" in out and "1 links made (1 repointed), 3 already there" in out
+    assert link.resolve().parent == src2
+
+
 def test_two_files_in_the_winning_folder_are_still_ambiguous(tree, accepted, capsys):
     src2, _, pool = tree
     (accepted / "bbbb0010.24o").write_text("a second one")

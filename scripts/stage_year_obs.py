@@ -50,6 +50,10 @@ changed (a RINEX 3 file has arrived for a station-day linked as RINEX 2, or a
 station is now excluded), the links it no longer chooses would run beside
 their replacements, so it refuses until told to remove them with --prune. The
 dry run reports the same refusals --apply would make.
+
+A link that keeps its name but now has another source (a --rinex2 folder left
+out this time, or the order changed) is repointed without --prune. Both runs name
+those stations and days, with the folder the link pointed into before.
 """
 from __future__ import annotations
 
@@ -261,6 +265,19 @@ def main(argv: list[str] | None = None) -> int:
     ]
     stale_links = [p for p in stale if p.is_symlink()]
     stale_files = [p for p in stale if not p.is_symlink()]
+    # A day accepted on gps3 and the team's copy can have the same link name, so
+    # nothing goes stale when one replaces the other: name those days instead.
+    repointed = {n for n, src in links.items()
+                 if (dest / n).is_symlink() and (dest / n).resolve() != src.resolve()}
+    moved: dict[tuple[Path, Path], dict[str, list[int]]] = collections.defaultdict(dict)
+    for name, m in zip(links, matches, strict=True):
+        if name in repointed:
+            old = (dest / name).readlink().parent
+            moved[old, links[name].parent].setdefault(m[1], []).append(int(m[2]))
+    for (old, new), stations_moved in sorted(moved.items()):
+        print(f"  links there now point into {old}; this staging takes them from {new}:")
+        for code, doys in stations_moved.items():
+            print(f"    {code} DOY {day_list(doys)}")
     if blocked:
         print(f"refusing: {len(blocked)} link names are regular files in {dest}, "
               f"e.g. {blocked[0]}", file=sys.stderr)
@@ -278,24 +295,25 @@ def main(argv: list[str] | None = None) -> int:
     if not args.apply:
         if stale_links:
             print(f"  would remove {len(stale_links):,} links this staging no longer chooses")
+        if repointed:
+            print(f"  would repoint {len(repointed):,} links")
         print("Dry run: nothing written.")
         return 0
 
     dest.mkdir(parents=True, exist_ok=True)
-    made = kept = replaced = 0
+    made = kept = 0
     for name, src in sorted(links.items()):
         link = dest / name
-        if link.is_symlink():
-            if link.resolve() == src.resolve():
-                kept += 1
-                continue
+        if name in repointed:
             link.unlink()  # an earlier staging pointed it at another file
-            replaced += 1
+        elif link.is_symlink():
+            kept += 1
+            continue
         link.symlink_to(src)
         made += 1
     for path in stale_links:
         path.unlink()
-    print(f"{dest}: {made:,} links made ({replaced:,} repointed), {kept:,} already there, "
+    print(f"{dest}: {made:,} links made ({len(repointed):,} repointed), {kept:,} already there, "
           f"{len(stale_links):,} removed")
     return 0
 
