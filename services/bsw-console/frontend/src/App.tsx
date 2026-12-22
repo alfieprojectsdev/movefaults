@@ -9,6 +9,8 @@ import Failure from './pages/Failure'
 import Plan from './pages/Plan'
 import Redo from './pages/Redo'
 import KnownErrors from './pages/KnownErrors'
+import Convert from './pages/Convert'
+import ConvertJob from './pages/ConvertJob'
 import StationFiles from './pages/StationFiles'
 import Inventory from './pages/Inventory'
 import TimeSeries from './pages/TimeSeries'
@@ -62,6 +64,7 @@ export default function App() {
 
   const nav: [string, string, Route['page'][]][] = [
     ['Campaigns', href.campaigns(), ['campaigns']],
+    ['Convert', href.convert(), ['convert', 'conversion']],
     ['Inventory', href.inventory(campaign, year), ['inventory']],
     ['Calendar', href.calendar(campaign, year), ['calendar', 'day', 'failure', 'redo']],
     ['Runs', href.run(campaign, year), ['run']],
@@ -86,6 +89,8 @@ export default function App() {
     case 'redo': page = <Redo campaign={route.campaign} year={route.year} doy={route.doy} lock={lock.data} />; break
     case 'plan': page = <Plan campaign={route.campaign} year={route.year} from={route.from} to={route.to} />; break
     case 'known-errors': page = <KnownErrors />; break
+    case 'convert': page = <Convert />; break
+    case 'conversion': page = <ConvertJob key={route.job} job={route.job} />; break
     case 'stations': page = <StationFiles campaign={route.campaign} year={route.year} />; break
     case 'inventory': page = <Inventory campaign={route.campaign} year={route.year} />; break
     case 'time-series': page = <TimeSeries key={route.campaign} campaign={route.campaign} />; break

@@ -1,7 +1,7 @@
 {
  "/api/session": {
   "user": null,
-  "version": "656bd13",
+  "version": "13c47f8",
   "actions_enabled": false,
   "can_act": false,
   "campaigns": [
@@ -51,8 +51,8 @@
     ],
     "last_run": {
      "run": "r1",
-     "started": 1794817496.2724357,
-     "ended": 1794818097.2724357,
+     "started": 1797925463.3091307,
+     "ended": 1797926064.3091307,
      "host": "elsewhere",
      "pid": 1,
      "doys": [
@@ -76,7 +76,7 @@
      "halt": "configuration error (example)",
      "status_lines": [
       "run r1  LUZON 2025  host elsewhere pid 1  config abc",
-      "  started 2026-11-16 16:24; 3 days asked, 0 already banked",
+      "  started 2026-12-22 15:44; 3 days asked, 0 already banked",
       "  ok 1   failed 1   not run 0   not yet attempted 1",
       "  failed DOY 036: HELMR1: NO_REDUNDANCY_NO_VERIFICATION_OF_SITES_POSSIBLE",
       "  typical day: 5.0 min (median of 1)",
@@ -88,7 +88,7 @@
   ],
   "activity": [
    {
-    "ts": 1794818097.2724357,
+    "ts": 1797926064.3091307,
     "who": "service",
     "campaign": "LUZON",
     "year": 2025,
@@ -97,7 +97,7 @@
     "text": "Run r1 halted: configuration error (example)"
    },
    {
-    "ts": 1794818096.2724357,
+    "ts": 1797926063.3091307,
     "who": "service",
     "campaign": "LUZON",
     "year": 2025,
@@ -106,7 +106,7 @@
     "text": "DOY 036 failed: HELMR1: NO_REDUNDANCY_NO_VERIFICATION_OF_SITES_POSSIBLE"
    },
    {
-    "ts": 1794817496.2724357,
+    "ts": 1797925463.3091307,
     "who": "elsewhere",
     "campaign": "LUZON",
     "year": 2025,
@@ -3786,8 +3786,8 @@
   "year": 2025,
   "run": {
    "run": "r1",
-   "started": 1794817496.2724357,
-   "ended": 1794818097.2724357,
+   "started": 1797925463.3091307,
+   "ended": 1797926064.3091307,
    "host": "elsewhere",
    "pid": 1,
    "doys": [
@@ -3811,7 +3811,7 @@
    "halt": "configuration error (example)",
    "status_lines": [
     "run r1  LUZON 2025  host elsewhere pid 1  config abc",
-    "  started 2026-11-16 16:24; 3 days asked, 0 already banked",
+    "  started 2026-12-22 15:44; 3 days asked, 0 already banked",
     "  ok 1   failed 1   not run 0   not yet attempted 1",
     "  failed DOY 036: HELMR1: NO_REDUNDANCY_NO_VERIFICATION_OF_SITES_POSSIBLE",
     "  typical day: 5.0 min (median of 1)",
@@ -3821,8 +3821,8 @@
   "runs": [
    {
     "run": "r1",
-    "started": 1794817496.2724357,
-    "ended": 1794818097.2724357,
+    "started": 1797925463.3091307,
+    "ended": 1797926064.3091307,
     "state": "halted",
     "halt": "configuration error (example)",
     "doys": [
@@ -3953,8 +3953,8 @@
     "run": "r1",
     "doy": 35,
     "session": "0350",
-    "started": 1794817497.2724357,
-    "ended": 1794817796.2724357,
+    "started": 1797925464.3091307,
+    "ended": 1797925763.3091307,
     "outcome": "ok",
     "seconds": 299.0,
     "error": "",
@@ -3982,7 +3982,7 @@
     "folder": "OUT",
     "what": "BPE processing summary",
     "size": 578,
-    "written": 1794821096.270921,
+    "written": 1797929063.308902,
     "path": "OUT/R2S_20250350.PRC"
    },
    {
@@ -3991,7 +3991,7 @@
     "folder": "STA",
     "what": "Final coordinates (the target output)",
     "size": 2,
-    "written": 1794821096.270921,
+    "written": 1797929063.3079019,
     "path": "STA/FIN_20250350.CRD"
    },
    {
@@ -4000,7 +4000,7 @@
     "folder": "SOL",
     "what": "SINEX, one-session solution",
     "size": 92,
-    "written": 1794821096.270921,
+    "written": 1797929063.3079019,
     "path": "SOL/FIN_20250350.SNX.gz"
    },
    {
@@ -4009,7 +4009,7 @@
     "folder": "SOL",
     "what": "Normal equations, final",
     "size": 2,
-    "written": 1794821096.270921,
+    "written": 1797929063.3079019,
     "path": "SOL/FIN_20250350.NQ0.gz"
    },
    {
@@ -4018,7 +4018,7 @@
     "folder": "SOL",
     "what": "Normal equations, reduced",
     "size": 2,
-    "written": 1794821096.270921,
+    "written": 1797929063.3079019,
     "path": "SOL/RED_20250350.NQ0.gz"
    },
    {
@@ -4027,7 +4027,7 @@
     "folder": "ATM",
     "what": "Troposphere, SINEX format",
     "size": 2,
-    "written": 1794821096.270921,
+    "written": 1797929063.308902,
     "path": "ATM/FIN_20250350.TRO"
    },
    {
@@ -4036,7 +4036,7 @@
     "folder": "ATM",
     "what": "Troposphere, Bernese format",
     "size": 2,
-    "written": 1794821096.270921,
+    "written": 1797929063.308902,
     "path": "ATM/FIN_20250350.TRP"
    }
   ],
@@ -4103,8 +4103,8 @@
    "run": "r1",
    "doy": 36,
    "session": "0360",
-   "started": 1794817797.2724357,
-   "ended": 1794818096.2724357,
+   "started": 1797925764.3091307,
+   "ended": 1797926063.3091307,
    "outcome": "failed",
    "seconds": 299.0,
    "error": "HELMR1: NO_REDUNDANCY_NO_VERIFICATION_OF_SITES_POSSIBLE",
@@ -4172,7 +4172,7 @@
    "remedy": "Check the day's fiducial RINEX files are staged into V_RNXDIR. If they are and the day has fewer than 3 reference stations, exclude it in the plan (scripts/check_ref_coverage.py and the year driver's exclusions). If every day fails this way, it is staging, not data.",
    "source": "bernese54_luzon_reprocessing_runbook.md (24-station run, RINEX 3 fiducials never staged); captured LZY250360, 2026-08-25",
    "confirm": null,
-   "number": 9
+   "number": 12
   },
   "verdict": {
    "kind": "session",
@@ -4189,7 +4189,7 @@
   "session": "0350",
   "campaign": "LUZON",
   "from": "/srv/bsw/SAVEDISK/LUZON/2025",
-  "to": "/srv/bsw/SAVEDISK/LUZON/2025/SUPERSEDED/20261116-1724",
+  "to": "/srv/bsw/SAVEDISK/LUZON/2025/SUPERSEDED/20261222-1644",
   "files": [
    {
     "name": "R2S_20250350.PRC",
@@ -4197,7 +4197,7 @@
     "folder": "OUT",
     "what": "BPE processing summary",
     "size": 578,
-    "written": 1794821096.270921,
+    "written": 1797929063.308902,
     "path": "OUT/R2S_20250350.PRC"
    },
    {
@@ -4206,7 +4206,7 @@
     "folder": "STA",
     "what": "Final coordinates (the target output)",
     "size": 2,
-    "written": 1794821096.270921,
+    "written": 1797929063.3079019,
     "path": "STA/FIN_20250350.CRD"
    },
    {
@@ -4215,7 +4215,7 @@
     "folder": "SOL",
     "what": "SINEX, one-session solution",
     "size": 92,
-    "written": 1794821096.270921,
+    "written": 1797929063.3079019,
     "path": "SOL/FIN_20250350.SNX.gz"
    },
    {
@@ -4224,7 +4224,7 @@
     "folder": "SOL",
     "what": "Normal equations, final",
     "size": 2,
-    "written": 1794821096.270921,
+    "written": 1797929063.3079019,
     "path": "SOL/FIN_20250350.NQ0.gz"
    },
    {
@@ -4233,7 +4233,7 @@
     "folder": "SOL",
     "what": "Normal equations, reduced",
     "size": 2,
-    "written": 1794821096.270921,
+    "written": 1797929063.3079019,
     "path": "SOL/RED_20250350.NQ0.gz"
    },
    {
@@ -4242,7 +4242,7 @@
     "folder": "ATM",
     "what": "Troposphere, SINEX format",
     "size": 2,
-    "written": 1794821096.270921,
+    "written": 1797929063.308902,
     "path": "ATM/FIN_20250350.TRO"
    },
    {
@@ -4251,7 +4251,7 @@
     "folder": "ATM",
     "what": "Troposphere, Bernese format",
     "size": 2,
-    "written": 1794821096.270921,
+    "written": 1797929063.308902,
     "path": "ATM/FIN_20250350.TRP"
    }
   ],
@@ -4306,7 +4306,8 @@
    "STA:      /srv/bsw/DATAPOOL/REF54/LUZON.STA",
    "results:  /srv/bsw/SAVEDISK/LUZON/2025/SOL  (from V_RESULT = ${S}/LUZON/$Y+0)",
    "CRD:      /srv/bsw/DATAPOOL/REF54/LUZON.CRD",
-   "BLQ:      /srv/bsw/DATAPOOL/REF54/LUZON.BLQ"
+   "BLQ:      /srv/bsw/DATAPOOL/REF54/LUZON.BLQ",
+   "ABB names: any listed STA name passes (the PCF runs no RXOBV3 step)"
   ],
   "groups": [
    {
@@ -4460,9 +4461,9 @@
     "message": "OCEAN LOADING CORRECTION VALUES NOT FOUND",
     "scope": "configuration",
     "status": "established",
-    "diagnosis": "Bernese found no readable ocean loading block for STATION NAME in the .BLQ named in FILE NAME. The station can be visibly present and still \"not found\". Known causes: the block is indented one column left; the block sits after the \"$$ END TABLE\" line; or the station is missing.",
-    "remedy": "Run scripts/check_ref_coverage.py --pcf <PCF> --stations <station list>. It reports which case it is. Fix the source file in $D/REF54 named by the PCF's V_BLQINF, not only the campaign's STA copy: R2S_COP copies the campaign's reference files from $D/REF54 at the start of every run.",
-    "source": "session log 25.2 attempt 4 (PTTN, CALU, URDT); SETTLED.md section 2, BLQ rows",
+    "diagnosis": "Bernese found no readable ocean loading block for STATION NAME in the .BLQ named in FILE NAME. The station can be visibly present and still \"not found\". Known causes: the block is indented one column left; the block's name line, the third line under its header (\"$$ DAEJ, RADI TANG ...\"), names another station, which happens when a block is copied from another station and only its header is changed; or the station is missing.",
+    "remedy": "Run scripts/check_ref_coverage.py --pcf <PCF> --stations <station list>, or bernese-run-year --plan, which also checks the name line. It reports which case it is. Fix the source file in $D/REF54 named by the PCF's V_BLQINF, not only the campaign's STA copy: R2S_COP copies the campaign's reference files from $D/REF54 at the start of every run.",
+    "source": "session log 25.2 attempt 4 (PTTN, CALU, URDT); SETTLED.md section 2, BLQ rows; PHSUP 2026 DOY 230, 2026-12-09 (DAE2 block copied from DAEJ, its name line still \"$$ DAEJ,\"). A block after \"$$ END TABLE\" was listed as a cause until 2026-12-13: GTOCNL reads past the marker (the DOY 230 rerun of 2026-12-10 with AGUS's block moved below it was identical)",
     "confirm": "check_ref_coverage.py exits 0, then the day completes",
     "number": 3,
     "fired": 0,
@@ -4495,6 +4496,19 @@
     "last": null
    },
    {
+    "emitter": "RXOBABBR",
+    "message": "Station not found in abbreviation table",
+    "scope": "configuration",
+    "status": "established",
+    "diagnosis": "RXOBV3 found no line for the station (Station name, the full STA name) in the abbreviation table named below it, and R2S_GEN's RXOBV3.INP sets ABBUPD to ERROR, so it stops instead of adding one. A new station, or a fiducial renamed by the IGS (DAEJ to DAE2), is the usual cause.",
+    "remedy": "Add a line to the .ABB in $D/REF54 named by the PCF's V_CRDINF (${V_CRDINF}.ABB): the 16-column station name, then a 4-character and a 2-character abbreviation that no other line in the file uses. Keep the file's line endings. R2S_COP copies it into the campaign at the start of every run.",
+    "source": "PHSUP 2026 DOY 230, 2026-12-09 (DAE2 23902M003, added as the successor to DAEJ); bernese-check-stations had reported it as a warning",
+    "confirm": "bernese-run-year --plan prints no PROBLEM line naming the station's .ABB, then the day completes",
+    "number": 6,
+    "fired": 0,
+    "last": null
+   },
+   {
     "emitter": "OPNERR",
     "message": "OPEN FAILED",
     "scope": "configuration",
@@ -4503,7 +4517,7 @@
     "remedy": "Check FILE NAME. For campaign STA/ files, the copy step takes them from $D/REF54, which must hold all seven types (.CRD .VEL .ABB .STA .BLQ .ATL .CLU) under the names the PCF variables give. For DE421.EPH, follow README_JPL_EPH.TXT in ${DOC}.",
     "source": "reproduction 2026-10-15 (MXP230100, missing EXAMPLE.STA); SETTLED.md seven-reference-types row; AIUB FAQ, \"OPNERR: OPEN FAILED\"",
     "confirm": null,
-    "number": 6,
+    "number": 7,
     "fired": 0,
     "last": null
    },
@@ -4516,7 +4530,33 @@
     "remedy": "Add the station to the .CRD (and .STA) under the name the observations use. scripts/check_ref_coverage.py checks that every listed station has a .CRD line.",
     "source": "AIUB FAQ, \"GETSTAF: COORDINATES NOT FOUND\"",
     "confirm": null,
-    "number": 7,
+    "number": 8,
+    "fired": 0,
+    "last": null
+   },
+   {
+    "emitter": "D_STACRX:getLongStaId_timint",
+    "message": "Station \"BLNA BLNA\" (2023-01-16 07:00:00  2023-01-16 07:00:00) not found in",
+    "scope": "configuration",
+    "status": "established",
+    "diagnosis": "The station has observations on this day, and has rows in the .STA, but none of its TYPE 002 rows covers the day, so ADDNEQ2 cannot name it. The station and the moment Bernese looked for are in the message. Seen twice in PHSUP 2023: BLNA, whose last row ended 2020-11-25, and MILA, whose second row started on 17 March while its data started on 9 March. The same family of messages also prints ### warnings (an empty \"Long Name\" column, \"short name used instead\"); those do not stop a run.",
+    "remedy": "Ask whoever keeps the station's field records whether it really ran on those days, and with what receiver and antenna. If it did, extend or add its TYPE 002 row in the .STA in $D/REF54 named by V_STAINF (keep the file's CRLF line endings, and back it up first). If nobody can say, take the station's files for those days out of V_RNXDIR. bernese-run-year --plan lists every such station before a run, as a PROBLEM line ending \"no TYPE 002 row covers those days\".",
+    "source": "PHSUP 2023 DOY 016, run f402f3c4 (BLNA); after BLNA was removed, run c7164a19 solved the day with 77 stations. MILA DOY 068-075 found by a scan of the staged days before the run reached them.",
+    "confirm": "bernese-run-year --plan has no \"no TYPE 002 row covers\" line, then the day completes",
+    "number": 9,
+    "fired": 0,
+    "last": null
+   },
+   {
+    "emitter": "O_RNXBASE:updTimeSysIfMissing",
+    "message": "Unknown system",
+    "scope": "session",
+    "status": "established",
+    "diagnosis": "RNXGRA could not tell which satellite system a RINEX file holds, so it could not set the file's time system. The file named in RINEX FILE NAME is the one; a ### \"Missing satellite system\" warning just above it says the same. Seen on a fiducial from the BKG mirror that was an empty stub: a header and no observations (ALIC, 2024 DOY 093).",
+    "remedy": "Look at the file the message names, in RAW of the session's campaign, and at its source in V_RNXDIR. If it has no observations, move it out of V_RNXDIR (keep it aside rather than deleting it) and fetch it again later; the day then runs without that station. Then redo the day.",
+    "source": "PHSUP 2024 DOY 093, run d6b5ce39 (ALIC00AUS_R_20240930000_01D_30S_MO, an empty file from the mirror). The file was moved to RINEX3/EMPTY and run 1c07dd84 then solved the day with 80 stations, ALIC not among them.",
+    "confirm": "the redone day completes without the station",
+    "number": 10,
     "fired": 0,
     "last": null
    },
@@ -4529,7 +4569,7 @@
     "remedy": "For parallel sessions use REPR_MODE (one campaign per session). Check that the day's RINEX files, fiducials included, are in the directory V_RNXDIR names. If they are and the day really has no data, exclude the day in the plan rather than letting the run find out.",
     "source": "session log 21.4 and 22.1 (LUZON 1210-1250, 12 August)",
     "confirm": null,
-    "number": 8,
+    "number": 11,
     "fired": 0,
     "last": null
    },
@@ -4542,13 +4582,13 @@
     "remedy": "Check the day's fiducial RINEX files are staged into V_RNXDIR. If they are and the day has fewer than 3 reference stations, exclude it in the plan (scripts/check_ref_coverage.py and the year driver's exclusions). If every day fails this way, it is staging, not data.",
     "source": "bernese54_luzon_reprocessing_runbook.md (24-station run, RINEX 3 fiducials never staged); captured LZY250360, 2026-08-25",
     "confirm": null,
-    "number": 9,
+    "number": 12,
     "fired": 1,
     "last": {
      "campaign": "LUZON",
      "year": 2025,
      "doy": 36,
-     "ts": 1794818096.2724357
+     "ts": 1797926063.3091307
     }
    },
    {
@@ -4560,7 +4600,7 @@
     "remedy": "Check the day's reference stations as for HELMR1 NO REDUNDANCY. If they are present, read the HELMR1 output for one station with a large residual, take it out of the datum definition and rerun.",
     "source": "AIUB FAQ, \"HELMTR: TOO MANY PARAMETERS TO ESTIMATE\"",
     "confirm": null,
-    "number": 10,
+    "number": 13,
     "fired": 0,
     "last": null
    },
@@ -4573,7 +4613,33 @@
     "remedy": "Check that the day's ERP file was fetched (scripts/fetch_igs_products.sh) and covers the day either side of the session.",
     "source": "AIUB FAQ, \"GETPOL: NO SUITABLE EPOCHS IN POLE FILE\"",
     "confirm": null,
-    "number": 11,
+    "number": 14,
+    "fired": 0,
+    "last": null
+   },
+   {
+    "emitter": "solcheck",
+    "message": "Inversion failed: degree of freedom is negative",
+    "scope": "session",
+    "status": "established",
+    "diagnosis": "Check the message first: this row is for \"degree of freedom is negative\". The lookup ignores everything after \"Inversion failed:\", so any other GPSEST inversion failure (a singular normal equation matrix, for one) also lands here, and none of what follows applies to it. A GPSEST run had more unknowns than observations. In the per-baseline ambiguity steps (R2S_QIF, R2S_L53, R2S_L12) that means one baseline kept almost no data after screening. The BPE step's PARAM1 in the .PRT names the baseline by its abbreviation (AGAC for AGUS-ALCA; the campaign's .ABB file maps the halves to stations); its \"Total number of authentic observations\" in OUT/QIF_<yyyy><ddd>0_<baseline>.OUT, or its #OBS. in OUT/MPR_<yyyy><ddd>0.SUM, is a small fraction of the other baselines'. In a network-wide GPSEST step the same message means the whole session is short of data, and the remedy below does not apply.",
+    "remedy": "Only for the per-baseline steps (R2S_QIF, R2S_L53, R2S_L12) and only for \"degree of freedom is negative\". Find the station with the short or broken file (epoch count, start time, and CODSPP outlier periods in OUT/SPP_*.OUT). Unstage that station for the day, by removing its link in V_RNXDIR and never the archive file, then redo the day. A later scripts/stage_year_obs.py run over that day links the file again unless the station is passed to --exclude. If another baseline is also short, repeat for its station.",
+    "source": "PHSUP 2026 DOY 105 (2026-12-07): baseline AGUS-ALCA kept 768 phase observations against a median of 22,822; ALCA's file starts at 07:15 and CODSPP rejected further spans. GPSEST in R2S_QIF stopped the session. Redone without ALCA the same night: FIN_20261050 written, 85 stations.",
+    "confirm": "the day redone without the station writes FIN_*.NQ0",
+    "number": 15,
+    "fired": 0,
+    "last": null
+   },
+   {
+    "emitter": "MPRXTR",
+    "message": "1 of 1 observation files are to be deleted",
+    "scope": "session",
+    "status": "established",
+    "diagnosis": "MAUPRP could not pre-process a baseline. In OUT/MPR_<yyyy><ddd>0.SUM its OK? column is not OK (TRPL: the triple-difference solution failed) and its #OBS. is 0. MPRXTR then lists the files to drop in OUT/MPR_<yyyy><ddd>0.DEL: the baseline's .PSH and .PSO, and a station's .PZH and .PZO. Usually that is not an error: MPRXTR ends normally and the PCF's MPRXTR step (NEXTJOB 301 901) deletes the files and forms the baselines again. MPRXTR stops with this message only when the deletion would leave at most one MAUPRP output file (MPRXTR.f: NFIL-NFLDEL <= 1, where NFIL counts MAUPRP's jobs, not baselines). \"1 of 1\" means MAUPRP ran as a single job, which happens on days with few stations, so there any failed baseline stops the day. If the .DEL file lists a <station><ddd>0.PZH, that is the station. If it lists only the baseline's .PSH/.PSO, the failed line in the .SUM file names two candidates, and the RINEX check below decides between them.",
+    "remedy": "Check the station's RINEX for the day: start time, gaps, epoch count. teqc +qc reads RINEX 2 (it is in ~/bin, not on the default PATH); RINEX 3 files, every IGS fiducial among them, need gfzrnx. Unstage it for the day, by removing its link in V_RNXDIR and never the archive file, then redo the day. A later scripts/stage_year_obs.py run whose --from/--to covers that day links the file again. Its --exclude drops the station over the whole range (by default the whole year), not one day, so leave the day out of the range instead. If the station's data looks complete, do not drop it: the other station of the baseline or its a priori coordinates are the next suspects, and that needs a person.",
+    "source": "PHSUP 2026 DOY 294 (2026-12-08): baseline MAR2-PIMO (20 km), TRPL with 0 observations; MAR2's file has 40 minutes of data near 03:00, then nothing until about 10:00. MAR2 is staged on only 2 days of 2026. Redone without MAR2 the same day: FIN_20262940 written, 7 stations (8 on DOY 293; PH stations thin out late in the year).",
+    "confirm": "the day redone without the station writes FIN_*.NQ0",
+    "number": 16,
     "fired": 0,
     "last": null
    }
@@ -5410,7 +5476,7 @@
  "/api/equipment-report": {
   "configured": true,
   "available": true,
-  "written": 1794821096.283921,
+  "written": 1797929063.3209019,
   "sta": {
    "path": "/srv/bsw/equipment/PHNAT.STA",
    "rows": 2,
@@ -5435,7 +5501,7 @@
  "/api/stations/ALBU/equipment": {
   "configured": true,
   "available": true,
-  "written": 1794821096.283921,
+  "written": 1797929063.3209019,
   "sta": {
    "path": "/srv/bsw/equipment/PHNAT.STA",
    "rows": 2,
@@ -5521,5 +5587,161 @@
  },
  "/api/plans": {
   "plans": []
+ },
+ "/api/conversions": {
+  "jobs": [
+   {
+    "id": "20261222T084424.195449Z-01aa7927",
+    "state": "done",
+    "station": "APAR",
+    "by": "abc",
+    "submitted": 1797929064.195449,
+    "finished": 1797929064.313461,
+    "outcome": "converted",
+    "detail": "2 day(s) to accept, 1 held",
+    "days": 3,
+    "held": 1,
+    "accepted": 1,
+    "rejected": 0,
+    "waiting": 1
+   }
+  ],
+  "user": "abc",
+  "blocked_because": [
+   "the analysis worker is not running on gps3, so nothing can be queued (sudo systemctl start bernese-analysis-worker)"
+  ],
+  "sta_files": [
+   "LUZON"
+  ],
+  "max_bytes": 200000000,
+  "max_files": 400
+ },
+ "/api/conversions/job": {
+  "id": "20261222T084424.195449Z-01aa7927",
+  "state": "done",
+  "station": "APAR",
+  "by": "abc",
+  "submitted": 1797929064.195449,
+  "finished": 1797929064.313461,
+  "outcome": "converted",
+  "detail": "2 day(s) to accept, 1 held",
+  "days": 3,
+  "held": 1,
+  "accepted": 1,
+  "rejected": 0,
+  "waiting": 1,
+  "settings": {
+   "operator": "abc",
+   "year": null,
+   "sta": null,
+   "antenna_from_sta": null
+  },
+  "reason": "",
+  "raw_files": [
+   "APAR055a.m00"
+  ],
+  "day_list": [
+   {
+    "date": "2021-02-24",
+    "doy": 55,
+    "status": "ok",
+    "epochs": 20,
+    "raw_files": [
+     "APAR055a.m00"
+    ],
+    "reasons": [],
+    "file": "APAR0550.21o",
+    "team": {
+     "state": "differs",
+     "note": "",
+     "copies": [
+      {
+       "path": "2021/APAR0550.21o",
+       "same": false,
+       "epochs": 5,
+       "ours": 20,
+       "note": ""
+      }
+     ]
+    },
+    "decision": {
+     "decision": "accepted",
+     "by": "abc",
+     "at": "2026-12-22T08:44:24.328354+00:00",
+     "reason": ""
+    },
+    "waiting": false
+   },
+   {
+    "date": "2021-02-25",
+    "doy": 56,
+    "status": "corrected",
+    "epochs": 12,
+    "raw_files": [
+     "APAR055a.m00"
+    ],
+    "reasons": [],
+    "file": "APAR0560.21o",
+    "team": {
+     "state": "none",
+     "note": "",
+     "copies": []
+    },
+    "decision": null,
+    "waiting": true
+   },
+   {
+    "date": "2021-02-26",
+    "doy": 57,
+    "status": "held",
+    "epochs": 0,
+    "raw_files": [
+     "APAR055a.m00"
+    ],
+    "reasons": [
+     "the raw file's date is not confirmed"
+    ],
+    "file": null,
+    "team": null,
+    "decision": null,
+    "waiting": false
+   }
+  ],
+  "unread": [],
+  "log": [
+   "3 days, 1 held"
+  ],
+  "pending": [],
+  "answered": [],
+  "blocked_because": [
+   "the analysis worker is not running on gps3, so nothing can be queued (sudo systemctl start bernese-analysis-worker)"
+  ],
+  "sta_files": [
+   "LUZON"
+  ]
+ },
+ "/api/file-server": {
+  "rows": [
+   {
+    "station": "APAR",
+    "date": "2021-02-24",
+    "doy": 55,
+    "file": "APAR0550.21o",
+    "epochs": 20,
+    "state": "differs",
+    "note": "",
+    "team": [
+     {
+      "path": "2021/APAR0550.21o",
+      "same": false,
+      "epochs": 5,
+      "ours": 20,
+      "note": ""
+     }
+    ],
+    "accepted_by": "abc",
+    "accepted_at": 1797929064.327755
+   }
+  ]
  }
 }

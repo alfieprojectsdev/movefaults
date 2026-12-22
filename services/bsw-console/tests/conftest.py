@@ -8,12 +8,15 @@ the frontend smoke test from, so the two never drift apart.
 
 from __future__ import annotations
 
+import dataclasses
 import gzip
 import json
 import os
 import shutil
+import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from bernese_workflow.bpe_scanner import kind_of
@@ -330,3 +333,81 @@ def time_series_inputs(root: Path) -> Path:
     offsets = root / "offsets"
     offsets.write_text(f"# synthetic\nSYN1  {TS_STEP_T:.4f}  EQ\n", encoding="utf-8")
     return offsets
+
+
+# --- raw-to-RINEX conversion jobs, made by the real analysis worker -----------------------
+
+# Stands in for rinex-convert (teqc is not needed): two days written, one held.
+_FAKE_CONVERT = """
+import gzip, hashlib, json, sys
+from pathlib import Path
+a = sys.argv[1:]
+station, out = a[0], Path(a[a.index("--out") + 1])
+raw = [Path(x).name for x in a[1:a.index("--out")]]
+rc = 1
+(out / "2021").mkdir(parents=True)
+def text(n):
+    return f"{'':60}END OF HEADER\\n" + "".join(
+        f" 21  2 24  0 {i // 2:2d} {30 * (i % 2):2d}.0000000  0  1G01\\n  {i}.000\\n" for i in range(n))
+with (out / "conversions.jsonl").open("w") as f:
+    for doy, date, status, n in ((55, "2021-02-24", "ok", 20), (56, "2021-02-25", "corrected", 12), (57, "2021-02-26", "held", 0)):
+        rec = {"station": station, "date": date, "status": status, "epochs": n, "raw_files": raw,
+               "output": None, "reasons": ["the raw file's date is not confirmed"] if status == "held" else [],
+               "raw_sha256": {}, "operator": a[a.index("--operator") + 1], "output_sha256": None, "rinex_version": 2}
+        if n:
+            p = out / "2021" / f"{station}{doy:03d}0.21o.gz"
+            p.write_bytes(gzip.compress(text(n).encode(), mtime=0))
+            rec.update(output=str(p), output_sha256=hashlib.sha256(p.read_bytes()).hexdigest())
+        f.write(json.dumps(rec) + "\\n")
+print("3 days, 1 held")
+sys.exit(rc)
+"""
+
+
+def team_day(epochs: int) -> str:
+    """A day as the team's copy holds it: the first ``epochs`` of the converted day."""
+    head = f"{'their own header':<60}COMMENT\n{'':60}END OF HEADER\n"
+    return head + "".join(
+        f" 21  2 24  0 {i // 2:2d} {30 * (i % 2):2d}.0000000  0  1G01\n  {i}.000\n"
+        for i in range(epochs)
+    )
+
+
+def run_analysis_worker(s: Settings) -> None:
+    """Carry out everything queued for the analysis worker."""
+    from bernese_workflow import analysis_queue, analysis_worker
+
+    fake = s.state_dir.parent / "fake_convert.py"
+    fake.write_text(_FAKE_CONVERT)
+    q = analysis_queue.analysis_queue(s.analysis_state)
+    worker = analysis_worker.Worker(
+        q, s.datapool, archive=s.archive, converter=[sys.executable, str(fake)], crx2rnx="none"
+    )
+    with worker:
+        while worker.step() == "ran":
+            pass
+
+
+def conversion_settings(s: Settings, tmp_path: Path) -> Settings:
+    """``s`` with an analysis queue, a copy of the file server and one operator."""
+    archive = tmp_path / "PHIVOLCS"
+    archive.mkdir()
+    return dataclasses.replace(
+        s,
+        actions_enabled=True,
+        operators=frozenset({"abc"}),
+        trusted_proxies=frozenset({"testclient"}),
+        analysis_state=tmp_path / "analysis",
+        archive=archive,
+    )
+
+
+@pytest.fixture
+def conversion_tree(bsw: Settings, tmp_path: Path) -> SimpleNamespace:
+    """The Convert page's settings and helpers. A fixture because, under
+    --import-mode=importlib, a test can't import this file."""
+    return SimpleNamespace(
+        settings=conversion_settings(bsw, tmp_path),
+        run_worker=run_analysis_worker,
+        team_day=team_day,
+    )

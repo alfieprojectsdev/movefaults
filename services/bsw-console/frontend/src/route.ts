@@ -13,6 +13,8 @@ export type Route =
   | { page: 'redo'; campaign: string; year: number; doy: number }
   | { page: 'plan'; campaign: string; year: number; from?: number; to?: number }
   | { page: 'known-errors' }
+  | { page: 'convert' }
+  | { page: 'conversion'; job: string }
   | { page: 'stations'; campaign: string; year: number }
   | { page: 'inventory'; campaign: string; year: number }
   | { page: 'time-series'; campaign: string; year: number }
@@ -23,6 +25,7 @@ export function parse(hash: string): Route {
   const p = path.split('/').filter(Boolean)
   const num = (v: string | null | undefined) => (v && /^\d+$/.test(v) ? Number(v) : undefined)
   if (p[0] === 'known-errors') return { page: 'known-errors' }
+  if (p[0] === 'convert') return p[1] ? { page: 'conversion', job: p[1] } : { page: 'convert' }
   if (p[0] === 'c' && p[1]) {
     const campaign = p[1].toUpperCase()
     // The year-less form is what earlier links used: it opens this year.
@@ -62,6 +65,8 @@ export const href = {
   plan: (c: string, y: number, from?: number, to?: number) =>
     `#/c/${c}/${y}/plan${from ? `?from=${from}&to=${to ?? from}` : ''}`,
   knownErrors: () => '#/known-errors',
+  convert: () => '#/convert',
+  conversion: (job: string) => `#/convert/${job}`,
   stations: (c: string, y: number) => `#/c/${c}/${y}/stations`,
   timeSeries: (c: string, y: number) => `#/c/${c}/${y}/time-series`,
 }

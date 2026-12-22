@@ -13,6 +13,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from bernese_workflow.team_rinex import ARCHIVE_DEFAULT
+
 _EXPORT = re.compile(r'^\s*export\s+([A-Z_][A-Z0-9_]*)="?([^"#]*?)"?\s*(?:#.*)?$')
 _REF = re.compile(r"\$\{(\w+)\}|\$(\w+)")
 
@@ -141,6 +143,12 @@ class Settings:
     # The JSON `bernese-check-equipment --json` wrote (BSW_CONSOLE_EQUIPMENT_REPORT).
     # None: the station view says there is no equipment report.
     equipment_report: Path | None = None
+    # The analysis worker's queue (the Convert page): the directory
+    # `bernese-analysis-worker run` reads. None: analysis_queue's default
+    # ($BERNESE_ANALYSIS_STATE or ~/.local/state/bernese-workflow/analysis).
+    analysis_state: Path | None = None
+    # gps3's copy of the file server, which accepted days are compared with.
+    archive: Path = ARCHIVE_DEFAULT
 
     @property
     def env(self) -> dict[str, str]:
@@ -185,6 +193,7 @@ class Settings:
             ts_reference=ts_ref.strip().upper() if ts_ref and ts_ref.strip() else None,
             ts_offsets=Path(ts_off) if ts_off else None,
             equipment_report=Path(report) if report else None,
+            analysis_state=Path(v) if (v := os.environ.get("BERNESE_ANALYSIS_STATE")) else None,
             state_dir=Path(os.environ.get("BSW_CONSOLE_STATE", home / ".local/state/bsw-console")),
             static_dir=static if static.is_dir() else None,
             actions_enabled=os.environ.get("BSW_CONSOLE_ACTIONS", "").strip().lower() == "on",

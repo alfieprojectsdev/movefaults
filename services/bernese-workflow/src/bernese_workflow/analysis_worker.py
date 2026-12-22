@@ -10,7 +10,8 @@ docs/project_documentation/analysis_jobs_design.md.
 
 STATE DIRECTORY (default ~/.local/state/bernese-workflow/analysis)
   tmp/ queue/ active/ done/   run_queue.Queue's layout
-  uploads/<upload id>/        raw files the console received
+  uploads/<upload id>/        raw files the console received; on gps3 a link to the
+                              archive disk (raw_uploads.py)
   jobs/<convert request id>/  that job's output:
       out/<year>/             the converted days, never read by a Bernese run
       out/conversions.jsonl   rinex-convert's record of every day
@@ -64,7 +65,7 @@ from types import FrameType
 from typing import IO
 
 from . import analysis_queue as aq
-from . import team_rinex
+from . import raw_uploads, team_rinex
 from .analysis_queue import ACCEPT, CONVERT, REJECT, InvalidRequest, analysis_queue
 from .run_queue import Queue, now_utc, read_json, write_json_atomic
 
@@ -167,13 +168,19 @@ def accepted_days(rinex2: Path) -> dict[str, dict]:
     return {r["file"]: r for r in read_jsonl(accepted_log(rinex2))}
 
 
-def pending_returns(rinex2: Path, archive: Path, crx2rnx: str) -> list[dict]:
+def pending_returns(
+    rinex2: Path,
+    archive: Path,
+    crx2rnx: str,
+    compare: Callable[..., list[team_rinex.Comparison]] = team_rinex.compare,
+) -> list[dict]:
     """Accepted days the team's copy of the file server does not hold yet.
 
     ``state`` is "missing", or "differs" when the team has the day with other
     observations (the comparison says how many epochs each has). It is "unreadable"
     when our own file is damaged or was removed from $D/RINEX2 (there is nothing to
-    upload), or when the archive is not there to compare with.
+    upload), or when the archive is not there to compare with. ``compare`` is for a
+    caller that asks often and keeps earlier answers (the console).
     """
     out = []
     for r in accepted_days(rinex2).values():
@@ -182,7 +189,7 @@ def pending_returns(rinex2: Path, archive: Path, crx2rnx: str) -> list[dict]:
         try:
             if not path.is_file():
                 raise team_rinex.Unreadable(f"{r['file']} is no longer in {rinex2}")
-            found = team_rinex.compare(path, archive, r["station"], day, crx2rnx)
+            found = compare(path, archive, r["station"], day, crx2rnx)
         except team_rinex.Unreadable as exc:
             out.append({**r, "state": "unreadable", "note": str(exc), "team": []})
             continue
@@ -217,8 +224,12 @@ class Worker:
         self.root = queue.root.resolve()
         self.uploads = self.root / "uploads"
         self.jobs = self.root / "jobs"
-        for d in (self.uploads, self.jobs):
-            d.mkdir(exist_ok=True)
+        self.jobs.mkdir(exist_ok=True)
+        try:
+            raw_uploads.uploads_dir(self.root)
+        except raw_uploads.UploadsUnavailable as exc:
+            # Not fatal: an accept needs no upload. A conversion says so itself.
+            logger.warning("%s", exc)
         self.datapool = datapool
         self.rinex2 = datapool / "RINEX2"
         self.archive = archive
@@ -366,6 +377,10 @@ class Worker:
     def _raw_files(self, upload_id: str) -> list[Path]:
         from pogf_geodetic_suite.conversion.raw_to_rinex import raw_kind
 
+        try:
+            raw_uploads.uploads_dir(self.root)
+        except raw_uploads.UploadsUnavailable as exc:
+            raise JobError(str(exc)) from None
         folder = self.uploads / upload_id
         if folder.is_symlink() or not folder.is_dir():
             raise JobError(f"upload {upload_id} is not there")
@@ -636,41 +651,22 @@ def import_files(queue: Queue, files: list[Path]) -> str:
     The originals are only read. Each copy is on disk and compared with its original
     before the upload exists, and keeps the original's time.
     """
-    from .run_queue import _fsync_dir, new_id
-
     names = [p.name for p in files]
-    if len(set(names)) != len(names):
-        raise InvalidRequest("two files share a name; convert them in separate jobs")
-    uploads = queue.ensure().root / "uploads"
-    uploads.mkdir(exist_ok=True)
-    upload_id = new_id()
-    tmp = uploads / f".{upload_id}.tmp"
-    tmp.mkdir()
-    try:
+    raw_uploads.check_names(names)
+    with raw_uploads.Incoming(queue.ensure().root) as up:
         for p in files:
-            copy = tmp / p.name
-            shutil.copy2(p, copy)
-            with copy.open("rb") as f:
-                os.fsync(f.fileno())
-            if sha256(copy) != sha256(p):
+            with p.open("rb") as src, up.file(p.name, p.stat().st_mtime) as copy:
+                for block in iter(lambda: src.read(1 << 20), b""):
+                    copy.write(block)
+            if sha256(copy.path) != sha256(p):
                 raise OSError(f"the copy of {p.name} does not match the original")
-            copy.chmod(0o444)
-        _fsync_dir(tmp)
-        os.rename(tmp, uploads / upload_id)
-        (uploads / upload_id).chmod(0o555)  # see RAW FILES ARE NEVER DELETED
-        _fsync_dir(uploads)
-    except OSError:
-        shutil.rmtree(tmp, ignore_errors=True)
-        raise
-    return upload_id
+        return up.finish()
 
 
 def _refuse_other_files(files: list[Path]) -> None:
-    from pogf_geodetic_suite.conversion.raw_to_rinex import raw_kind
-
-    bad = [p.name for p in files if not p.is_file() or raw_kind(p) is None]
-    if bad:
-        raise InvalidRequest(f"not raw files rinex-convert reads: {', '.join(bad)}")
+    raw_uploads.check_names([p.name for p in files])
+    if missing := [p.name for p in files if not p.is_file()]:
+        raise InvalidRequest(f"not a file: {', '.join(missing)}")
 
 
 def _waits(q: Queue, done: Path) -> bool:
