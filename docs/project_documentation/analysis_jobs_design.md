@@ -1,8 +1,28 @@
 # Analysis jobs: running non-Bernese work from the console
 
-**Status, 2026-12-08: proposed.** Nothing here is built. It is the piece that
-both the console's Convert page (`rinex_conversion_design.md`) and the
-modelling pages (`docs/SETTLED.md` section 3, 2026-11-13) wait on.
+**Status, 2026-12-22: build steps 1 and 2 are built** (`analysis_queue.py`,
+`analysis_worker.py`, `team_rinex.py`), with `convert`, `convert-accept` and
+`convert-reject`. The service is installed by
+`scripts/sudo/install_analysis_worker_gps3.sh`. The console's API and pages, and
+the modelling kinds, are not built. It is the piece that both the console's
+Convert page (`rinex_conversion_design.md`) and the modelling pages
+(`docs/SETTLED.md` section 3, 2026-11-13) wait on.
+
+**Where the build differs from the design below:**
+- **`convert-reject` was added.** Without it a day nobody wants would wait for a
+  decision for ever.
+- **Accept copies, it doesn't move.** `$D` is on another filesystem, and the job
+  folder then still shows what was converted. The copy is linked into place, never
+  over an existing day, in any form (`.d.gz`, `.o`, either case).
+- **An accept left by a crash is run again, not left for a person.** A day already
+  copied is recognised by its content and recorded once.
+- **No `HALTED` file.** No job here leaves shared state half done.
+- **Each written day is compared with the team's copy** (`jobs/<id>/team.json`),
+  so the person accepting sees whether the team's is shorter, longer or the same.
+
+**Not solved yet:** `stage_year_obs.py` takes one `--rinex2` folder, so a campaign
+can't take accepted days from `$D/RINEX2` and the rest from the file-server copy in
+one staging.
 
 ## The problem
 
@@ -78,12 +98,16 @@ there's only one writer.
   them keeps memory and CPU predictable next to the BPE.
 - **Run at low priority** (`nice 10`) so a bootstrap never slows the BPE.
 - **A time limit per kind,** with the process group killed when it passes,
-  as the BPE worker does: convert 30 min, grid 10 min, bootstrap 60 min.
+  as the BPE worker does: convert 30 min (and 5 min for one teqc call, so a file
+  that hangs it is held and the others are converted), grid 10 min, bootstrap 60 min.
 - **Uploads are capped** at the console. The BLQ check already reads a
   capped stream. A day of 15 s raw data is about 1.5 MB, so 200 MB per
   upload covers a month for one station.
-- **Retention:** `uploads/` and `jobs/` older than 90 days are pruned, except
-  a convert job with days still in holding.
+- **Nothing is deleted.** Raw files from receivers are kept for good, converted or
+  not (`docs/SETTLED.md` section 3, 2026-12-22), and so are the jobs' outputs. An
+  upload is made read-only once it is copied and checked. This design first said 90
+  days. Uploads sit on gps3's root disk (142 GB free on 2026-12-22, about 1.5 MB a
+  station-day), so a larger disk will be needed one day. Move them, don't prune.
 
 ## Crash and restart
 

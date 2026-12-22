@@ -454,9 +454,11 @@ def tool_versions(tools: Tools) -> dict[str, str]:
 
 # On gps3 teqc read 450 Leica raw files (590 MB, about two years of 30 s data)
 # in 75 s. A call still running after this long is hung (a corrupt raw file),
-# and is stopped. It then writes
-# no files, so the raw file or day is held like any other that produced nothing.
-TOOL_TIMEOUT_S = 1800
+# and is stopped. What it wrote by then may be short, so the raw file is held.
+# Well under the analysis worker's limit for a whole job (CONVERT_TIMEOUT_S, 30 min),
+# or one hung file would end the job before the other files are converted.
+TOOL_TIMEOUT_S = 300
+TIMED_OUT = 124  # the return code _run gives a call it stopped
 
 
 def _run(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
@@ -465,7 +467,9 @@ def _run(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
             cmd, cwd=cwd, capture_output=True, text=True, errors="replace", timeout=TOOL_TIMEOUT_S
         )
     except subprocess.TimeoutExpired:
-        return subprocess.CompletedProcess(cmd, 124, "", f"timed out after {TOOL_TIMEOUT_S} s")
+        return subprocess.CompletedProcess(
+            cmd, TIMED_OUT, "", f"timed out after {TOOL_TIMEOUT_S} s"
+        )
 
 
 def _format_args(kind: str) -> list[str]:
@@ -488,7 +492,10 @@ def _unpack(raw: RawFile, work: Path, tools: Tools) -> None:
     # runpkr00 writes beside its input, so it works on a copy.
     copy = work / raw.path.name
     shutil.copy2(raw.path, copy)
-    _run([tools.runpkr00, "-g", "-d", copy.name], cwd=work)
+    r = _run([tools.runpkr00, "-g", "-d", copy.name], cwd=work)
+    if r.returncode == TIMED_OUT:  # what it unpacked by then may be cut short
+        raw.problems.append(f"runpkr00 {r.stderr}")
+        return
     unpacked = [
         p for p in work.iterdir() if p.stem == copy.stem and TRIMBLE_UNPACKED.search(p.name)
     ]
@@ -506,7 +513,7 @@ def _survey(raw: RawFile, station: str, work: Path, tools: Tools) -> None:
     out = work / "survey_obs"
     out.mkdir()
     week = ["-week", str(raw.week)] if raw.week is not None else []
-    _run(
+    r = _run(
         [
             tools.teqc,
             *_format_args(raw.kind),
@@ -537,8 +544,19 @@ def _survey(raw: RawFile, station: str, work: Path, tools: Tools) -> None:
         if epochs:
             raw.days[day] = epochs
             raw.equipment = header_equipment(text)
+    raw.ephemeris_dates = {}
+    # Days after the point where teqc was stopped are missing here, and would be
+    # lost without a word, so a stopped call is a problem that holds the file.
+    if r.returncode == TIMED_OUT:
+        raw.problems.append(f"teqc {r.stderr} reading the observations")
+        return
     nav = work / "survey_nav.n"
-    _run([tools.teqc, *_format_args(raw.kind), *week, "+nav", str(nav), str(raw.source)], cwd=work)
+    r = _run(
+        [tools.teqc, *_format_args(raw.kind), *week, "+nav", str(nav), str(raw.source)], cwd=work
+    )
+    if r.returncode == TIMED_OUT:
+        raw.problems.append(f"teqc {r.stderr} reading the ephemerides")
+        return
     ephem = ephemeris_dates(nav.read_text(errors="replace")) if nav.exists() else Counter()
     raw.ephemeris_dates = {d.isoformat(): n for d, n in sorted(ephem.items())}
 
@@ -591,6 +609,9 @@ def check_raw(
     today = today or dt.date.today()
     _survey(raw, station, work, tools)
     reasons = _days_confirmed(raw, expect_year, today)
+    if raw.problems:  # teqc was stopped: held as it is, not surveyed again
+        raw.problems.extend(reasons)
+        return
     if not reasons:
         return
     # A rollover moves the ephemerides with the observations, so they can't
@@ -673,7 +694,10 @@ def write_day(
         station,
         *(str(r.source) for r in raws),
     ]
-    _run(cmd, cwd=out)
+    r = _run(cmd, cwd=out)
+    # The epoch check below can't see a last epoch whose observations were cut off.
+    if r.returncode == TIMED_OUT:
+        return None, [f"teqc {r.stderr} writing the day"], cmd
     files = [f for f in out.iterdir() if daily_file_date(f.name) == day]
     if len(files) != 1:
         return None, [f"teqc wrote {len(files)} files for the day, expected 1"], cmd
