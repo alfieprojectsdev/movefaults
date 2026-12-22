@@ -18,6 +18,12 @@ STATE DIRECTORY (default ~/.local/state/bernese-workflow/analysis)
       decisions.jsonl         each day accepted or rejected, by whom and when
   worker.lock  status.json
 
+RAW FILES ARE NEVER DELETED
+Not by age, and not once they are converted (maintainer's decision, 2026-12-22):
+RINEX can be made again from raw, and raw can't be made from RINEX. Nothing here
+removes a finished upload or a job's output, and an upload is made read-only.
+Do not add a clean-up. If space runs short, move uploads/ to a larger disk.
+
 ACCEPTING A DAY
 Nothing converted becomes run input until a person accepts it. An accepted day
 is copied to $D/RINEX2/<year>/, which stage_year_obs.py --rinex2 can read, and
@@ -59,7 +65,7 @@ from typing import IO
 
 from . import analysis_queue as aq
 from . import team_rinex
-from .analysis_queue import ACCEPT, CONVERT, ID, REJECT, InvalidRequest, analysis_queue
+from .analysis_queue import ACCEPT, CONVERT, REJECT, InvalidRequest, analysis_queue
 from .run_queue import Queue, now_utc, read_json, write_json_atomic
 
 logger = logging.getLogger(__name__)
@@ -67,9 +73,8 @@ logger = logging.getLogger(__name__)
 POLL_DEFAULT_S = 2.0
 HEARTBEAT_S = 60.0
 CONVERT_TIMEOUT_S = 30 * 60.0
-KEEP_DAYS = 90
-PRUNE_EVERY_S = 24 * 3600.0
 WRITTEN = ("ok", "corrected")
+CONVERTED = "converted"  # the outcome of a job whose days can be accepted
 
 
 class WorkerRunning(RuntimeError):
@@ -145,8 +150,21 @@ def undecided(job: Path) -> list[str]:
     )
 
 
+def waiting(job: Path, request: dict) -> list[str]:
+    """Days a person can still decide on. Accept and reject take only a job that
+    ended "converted", so a day written before a job failed or was interrupted
+    waits for nobody: the raw files are submitted again."""
+    return undecided(job) if request.get("outcome") == CONVERTED else []
+
+
 def accepted_log(rinex2: Path) -> Path:
     return rinex2 / "accepted.jsonl"
+
+
+def accepted_days(rinex2: Path) -> dict[str, dict]:
+    """The latest acceptance of each file. A file a person removed from
+    $D/RINEX2 can be accepted again from another conversion, with other content."""
+    return {r["file"]: r for r in read_jsonl(accepted_log(rinex2))}
 
 
 def pending_returns(rinex2: Path, archive: Path, crx2rnx: str) -> list[dict]:
@@ -156,7 +174,7 @@ def pending_returns(rinex2: Path, archive: Path, crx2rnx: str) -> list[dict]:
     observations (the comparison says how many epochs each has).
     """
     out = []
-    for r in read_jsonl(accepted_log(rinex2)):
+    for r in accepted_days(rinex2).values():
         day = dt.date.fromisoformat(r["date"])
         path = rinex2 / r["file"]
         try:
@@ -191,7 +209,8 @@ class Worker:
         clock: Callable[[], dt.datetime] = now_utc,
     ) -> None:
         self.queue = queue.ensure()
-        self.root = queue.root
+        # Absolute: rinex-convert runs in the job's folder, not in ours.
+        self.root = queue.root.resolve()
         self.uploads = self.root / "uploads"
         self.jobs = self.root / "jobs"
         for d in (self.uploads, self.jobs):
@@ -208,7 +227,6 @@ class Worker:
         self._child: subprocess.Popen[bytes] | None = None
         self._exit_reason: str | None = None
         self._last_status: tuple[dict, dt.datetime] | None = None
-        self._last_prune: dt.datetime | None = None
         self.recovered = False
 
     def __enter__(self) -> Worker:
@@ -265,9 +283,12 @@ class Worker:
         for path in self.queue.active_files():
             try:
                 raw = read_json(path)
+                if "outcome" in raw:  # finished; only the move to done/ was lost
+                    self.queue.finish(path, raw, raw["outcome"], raw.get("detail", ""))
+                    continue
                 fields = {k: v for k, v in raw.items() if k not in aq.WORKER_FIELDS}
                 req = aq.validate(fields)
-            except (InvalidRequest, ValueError, AttributeError) as exc:
+            except (InvalidRequest, ValueError, AttributeError, TypeError) as exc:
                 self.queue.reject(path, f"left in active/ and not a valid request: {exc}")
                 continue
             if req["kind"] == CONVERT:
@@ -302,10 +323,6 @@ class Worker:
             self._run(self.queue.claim(path), req)
             return "ran"
         self._status("idle", active=None)
-        now = self.clock()
-        if self._last_prune is None or (now - self._last_prune).total_seconds() > PRUNE_EVERY_S:
-            self._last_prune = now
-            self.prune()
         return "idle"
 
     def run_forever(self) -> None:
@@ -407,16 +424,23 @@ class Worker:
             minutes = self.convert_timeout_s / 60
             return "failed", f"stopped after {minutes:g} minutes; see convert.log", fields
         records = read_jsonl(job / "out/conversions.jsonl")
-        # rinex-convert exits 0 (all written), 1 (some held) or 2, which is both
-        # "nothing written" and "could not run". Only a record tells them apart.
-        if rc not in (0, 1, 2) or not records:
-            tail = (job / "convert.log").read_text(errors="replace").strip().splitlines()[-1:]
-            return "failed", (tail[0] if tail else f"rinex-convert exited {rc}"), fields
-        self._compare_with_team(job, req["station"])
         written = sum(r["status"] in WRITTEN for r in records)
         held = sum(r["status"] == "held" for r in records)
+        # rinex-convert exits 0 (all written), 1 (some held) or 2 (nothing written).
+        # An error exits 2 as well and a traceback 1, either of them possibly after
+        # some days are written and recorded; the days after that are then missing.
+        text = (job / "convert.log").read_text(errors="replace").strip()
+        tail = text.splitlines()[-1] if text else f"rinex-convert exited {rc}"
+        if (
+            not records
+            or rc != (2 if not written else 1 if held else 0)
+            or tail.startswith("rinex-convert: ")
+            or "Traceback (most recent call last)" in text
+        ):
+            return "failed", f"rinex-convert stopped before the end: {tail}", fields
+        self._compare_with_team(job, req["station"])
         return (
-            "converted" if written else "nothing-written",
+            CONVERTED if written else "nothing-written",
             f"{written} day(s) to accept, {held} held",
             fields,
         )
@@ -444,7 +468,7 @@ class Worker:
         if found is None or found[0] != "done":
             raise JobError(f"no finished conversion {req['job']}")
         of = read_json(found[1])
-        if of.get("kind") != CONVERT or of.get("outcome") != "converted":
+        if of.get("kind") != CONVERT or of.get("outcome") != CONVERTED:
             raise JobError(f"{req['job']} is not a conversion that wrote any day")
         job = self.jobs / req["job"]
         return job, job_days(job)
@@ -482,6 +506,11 @@ class Worker:
         def one(job: Path, day: dict, req: dict) -> str:
             made = day.get("decision")
             if made is None:
+                # An accept that failed after its copy (a full disk) left the day
+                # where runs read it, with no decision recorded.
+                there = self.rinex2 / day["date"][:4] / Path(day["output"]).name
+                if there.is_file() and sha256(there) == day["output_sha256"]:
+                    raise JobError("it is already in $D/RINEX2; accept it to complete its record")
                 append_jsonl(job / "decisions.jsonl", self._decision(day, req, "rejected"))
             elif made["decision"] != "rejected":
                 raise JobError(f"already accepted by {made['by']}")
@@ -517,7 +546,7 @@ class Worker:
         self._place(src, dest, day["output_sha256"])
         rel = str(dest.relative_to(self.rinex2))
         log = accepted_log(self.rinex2)
-        if not any(r.get("file") == rel for r in read_jsonl(log)):
+        if accepted_days(self.rinex2).get(rel, {}).get("sha256") != day["output_sha256"]:
             decision = self._decision(day, req, "accepted")
             append_jsonl(
                 log,
@@ -563,50 +592,6 @@ class Worker:
 
     # --- retention -------------------------------------------------------------------------------
 
-    def prune(self) -> list[str]:
-        """Delete jobs and uploads older than KEEP_DAYS. A job with a day still
-        waiting for a decision is kept, with its upload."""
-        cutoff = self.clock() - dt.timedelta(days=KEEP_DAYS)
-        keep_uploads, removed = set(), []
-        requests: dict[str, dict] = {}
-        for folder in (self.queue.queue, self.queue.active, self.queue.done):
-            for p in folder.glob("*.json"):
-                try:
-                    r = read_json(p)
-                except (OSError, ValueError):
-                    continue
-                if isinstance(r, dict) and r.get("kind") == CONVERT:
-                    requests[p.stem] = r
-        for job in sorted(self.jobs.iterdir()):
-            r = requests.get(job.name, {})
-            if not ID.fullmatch(job.name):
-                continue
-            if self._older(job.name, cutoff) and not undecided(job):
-                shutil.rmtree(job)
-                removed.append(f"jobs/{job.name}")
-            elif "upload_id" in r:
-                keep_uploads.add(r["upload_id"])
-        # An upload whose job has not run yet.
-        keep_uploads |= {
-            r["upload_id"] for r in requests.values() if "outcome" not in r and "upload_id" in r
-        }
-        for up in sorted(self.uploads.iterdir()):
-            if (
-                ID.fullmatch(up.name)
-                and up.name not in keep_uploads
-                and self._older(up.name, cutoff)
-            ):
-                shutil.rmtree(up)
-                removed.append(f"uploads/{up.name}")
-        if removed:
-            logger.info("pruned after %d days: %s", KEEP_DAYS, ", ".join(removed))
-        return removed
-
-    @staticmethod
-    def _older(req_id: str, cutoff: dt.datetime) -> bool:
-        at = dt.datetime.strptime(req_id.split("-")[0], "%Y%m%dT%H%M%S.%fZ")
-        return at.replace(tzinfo=dt.UTC) < cutoff
-
 
 def default_crx2rnx() -> str:
     """CRX2RNX as rinex-convert finds its tools: PATH, ~/bin, the Bernese EXE folder."""
@@ -633,8 +618,12 @@ def _login() -> str | None:
 
 
 def import_files(queue: Queue, files: list[Path]) -> str:
-    """Copy raw files into a new uploads/ folder and return its id (the command line's upload)."""
-    from .run_queue import new_id
+    """Copy raw files into a new uploads/ folder and return its id (the command line's upload).
+
+    The originals are only read. Each copy is on disk and compared with its original
+    before the upload exists, and keeps the original's time.
+    """
+    from .run_queue import _fsync_dir, new_id
 
     names = [p.name for p in files]
     if len(set(names)) != len(names):
@@ -646,23 +635,43 @@ def import_files(queue: Queue, files: list[Path]) -> str:
     tmp.mkdir()
     try:
         for p in files:
-            shutil.copyfile(p, tmp / p.name)
+            copy = tmp / p.name
+            shutil.copy2(p, copy)
+            with copy.open("rb") as f:
+                os.fsync(f.fileno())
+            if sha256(copy) != sha256(p):
+                raise OSError(f"the copy of {p.name} does not match the original")
+            copy.chmod(0o444)
+        _fsync_dir(tmp)
         os.rename(tmp, uploads / upload_id)
+        (uploads / upload_id).chmod(0o555)  # see RAW FILES ARE NEVER DELETED
+        _fsync_dir(uploads)
     except OSError:
         shutil.rmtree(tmp, ignore_errors=True)
         raise
     return upload_id
 
 
+def _waits(q: Queue, done: Path) -> bool:
+    job = q.root / "jobs" / done.stem
+    try:
+        return job.is_dir() and bool(waiting(job, read_json(done)))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def _list(q: Queue, n: int) -> None:
     status = q.root / "status.json"
     if status.exists():
         print(f"worker:  {status.read_text().strip()}")
-    done = sorted(q.done.glob("*.json"))[-n:] if q.done.is_dir() and n > 0 else []
+    done = sorted(q.done.glob("*.json")) if q.done.is_dir() else []
+    recent = done[-n:] if n > 0 else []
+    # A job still waiting for a decision is shown however old it is.
+    older = [p for p in done[: len(done) - len(recent)] if _waits(q, p)]
     for where, paths in (
         ("active", q.active_files()),
         ("queued", list(q.pending())),
-        ("done", done),
+        ("done", older + recent),
     ):
         for p in paths:
             try:
@@ -674,8 +683,8 @@ def _list(q: Queue, n: int) -> None:
             tail = f"  -> {r['outcome']}: {r.get('detail', '')}" if "outcome" in r else ""
             print(f"  {where:7} {p.stem}  {what}{tail}")
             job = q.root / "jobs" / p.stem
-            if r.get("kind") == CONVERT and (waiting := undecided(job)):
-                print(f"          waiting for a decision: {', '.join(waiting)}")
+            if r.get("kind") == CONVERT and (days := waiting(job, r)):
+                print(f"          waiting for a decision: {', '.join(days)}")
 
 
 def main(argv: list[str] | None = None) -> int:

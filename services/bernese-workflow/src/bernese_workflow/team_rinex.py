@@ -17,6 +17,7 @@ from __future__ import annotations
 import datetime as dt
 import gzip
 import subprocess
+import zlib
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -84,7 +85,7 @@ def observations(path: Path, crx2rnx: str) -> bytes:
     """Everything after the header, uncompressed, with line ends and padding normalised."""
     try:
         data = _uncompressed(path, crx2rnx)
-    except (OSError, EOFError) as exc:
+    except (OSError, EOFError, zlib.error) as exc:
         raise Unreadable(f"{path.name}: {exc}") from None
     head, sep, rest = data.partition(_END)
     if not sep:

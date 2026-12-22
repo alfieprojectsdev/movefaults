@@ -456,7 +456,9 @@ def tool_versions(tools: Tools) -> dict[str, str]:
 # in 75 s. A call still running after this long is hung (a corrupt raw file),
 # and is stopped. It then writes
 # no files, so the raw file or day is held like any other that produced nothing.
-TOOL_TIMEOUT_S = 1800
+# Well under the analysis worker's limit for a whole job (CONVERT_TIMEOUT_S, 30 min),
+# or one hung file would end the job before the other files are converted.
+TOOL_TIMEOUT_S = 300
 
 
 def _run(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:

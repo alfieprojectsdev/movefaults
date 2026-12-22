@@ -33,7 +33,7 @@ plan = json.loads(Path(__file__).with_name("plan.json").read_text())
 work.mkdir(parents=True)
 print("args", json.dumps(a), flush=True)
 time.sleep(plan.get("sleep", 0))
-if plan.get("die"):
+if plan.get("die") and not plan.get("days"):
     print("rinex-convert: teqc not found"); sys.exit(2)
 out.mkdir(parents=True, exist_ok=True)
 for d in plan["days"]:
@@ -47,6 +47,8 @@ for d in plan["days"]:
         rec.update(output=str(p), output_sha256=hashlib.sha256(p.read_bytes()).hexdigest())
     with (out / "conversions.jsonl").open("a") as f:
         f.write(json.dumps(rec) + "\\n")
+if plan.get("die"):
+    print("rinex-convert: No space left on device"); sys.exit(2)
 sys.exit(plan.get("rc", 0))
 """
 
@@ -226,10 +228,32 @@ def test_converter_that_cannot_run_is_failed_not_nothing_written(env):
     assert env.result(none)["outcome"] == "nothing-written"
 
 
+def test_converter_that_stops_partway_is_failed_and_waits_for_nobody(env):
+    """The days it wrote can't be accepted, so they must not keep the job for ever."""
+    env.plan(days=[OK_DAY], die=True)
+    req = env.convert()
+    env.drain()
+    r = env.result(req)
+    assert (r["outcome"], r["days"]) == ("failed", {"2021-02-24": "ok"})
+    assert "No space left" in r["detail"]
+    assert aw.waiting(env.q.root / "jobs" / req["id"], r) == []
+
+
+def test_state_directory_may_be_relative(env, monkeypatch):
+    monkeypatch.chdir(env.tmp)
+    env.q = aq.analysis_queue("state")
+    req = env.convert()
+    env.drain()
+    log = (env.q.root / "jobs" / req["id"] / "convert.log").read_text()
+    args = json.loads(log.splitlines()[0].removeprefix("args "))
+    assert Path(args[1]).is_absolute() and Path(args[args.index("--out") + 1]).is_absolute()
+
+
 def test_upload_must_exist_and_hold_only_raw_files(env):
     gone = env.convert(upload_id=run_queue.new_id())
     odd = env.convert(upload_id=env.upload("APAR055a.m00", "notes.txt"))
     linked = env.upload()
+    (env.q.root / "uploads" / linked).chmod(0o755)
     os.symlink("/etc/passwd", env.q.root / "uploads" / linked / "APAR056a.m00")
     link = env.convert(upload_id=linked)
     env.drain()
@@ -297,8 +321,11 @@ def test_team_comparison_reports_a_shorter_copy_and_ignores_headers(env):
     ]
 
 
-def test_unreadable_team_copy_does_not_fail_the_job(env):
-    (env.archive / "APAR0550.21o.gz").write_bytes(b"not gzip")
+@pytest.mark.parametrize(
+    "content", [b"not gzip", gzip.compress(b"x" * 99, mtime=0)[:10] + b"\xff" * 20]
+)
+def test_unreadable_team_copy_does_not_fail_the_job(env, content):
+    (env.archive / "APAR0550.21o.gz").write_bytes(content)
     req = env.convert()
     env.drain()
     assert env.result(req)["outcome"] == "converted"
@@ -355,6 +382,21 @@ def test_accept_never_replaces_a_day_already_there(env, name):
     assert aw.undecided(env.q.root / "jobs" / job) == ["2021-02-24"]
 
 
+def test_day_removed_and_accepted_again_is_recorded_with_its_new_content(env):
+    first = converted(env)
+    env.decide(ACCEPT, first, "2021-02-24")
+    env.drain()
+    (env.rinex2 / "2021/APAR0550.21o.gz").unlink()
+    env.plan(days=[{**OK_DAY, "text": rinex(30)}])
+    second = converted(env)
+    env.decide(ACCEPT, second, "2021-02-24")
+    env.drain()
+    last = aw.read_jsonl(env.rinex2 / "accepted.jsonl")[-1]
+    assert last["job"] == second
+    assert last["sha256"] == aw.sha256(env.rinex2 / "2021/APAR0550.21o.gz")
+    assert len(aw.pending_returns(env.rinex2, env.archive, "none")) == 1
+
+
 def test_accept_refuses_a_file_changed_since_conversion(env):
     job = converted(env)
     (env.q.root / "jobs" / job / "out/2021/APAR0550.21o.gz").write_bytes(b"changed")
@@ -379,6 +421,26 @@ def test_reject_is_final_and_accepting_is_too(env):
     assert (env.rinex2 / "2021/APAR0550.21o.gz").is_file()
 
 
+def test_day_copied_by_an_accept_that_failed_cannot_be_rejected(env, monkeypatch):
+    """The copy is in $D/RINEX2, where runs read it, so 'rejected' would be untrue."""
+    job = converted(env)
+    acc = env.decide(ACCEPT, job, "2021-02-24")
+
+    def full(path, record):
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as m:
+        m.setattr(aw, "append_jsonl", full)
+        env.drain()
+    assert env.result(acc)["outcome"] == "refused"
+    rej = env.decide(REJECT, job, "2021-02-24", reason="no")
+    again = env.decide(ACCEPT, job, "2021-02-24")
+    env.drain()
+    assert "already in $D/RINEX2" in env.result(rej)["detail"]
+    assert env.result(again)["outcome"] == "accepted"
+    assert len(aw.read_jsonl(env.rinex2 / "accepted.jsonl")) == 1
+
+
 def test_accept_of_something_that_is_not_a_finished_conversion(env):
     job = converted(env)
     acc = env.decide(ACCEPT, job, "2021-02-24")
@@ -399,6 +461,14 @@ def test_convert_left_active_is_recorded_interrupted(env):
     assert env.result(req)["outcome"] == "interrupted"
 
 
+def test_convert_that_finished_before_the_crash_keeps_its_outcome(env):
+    req = env.convert()
+    path = env.q.claim(env.q.queue / f"{req['id']}.json")
+    env.q.update_active(path, {**req, "outcome": "converted", "detail": "1 day(s)", "days": {}})
+    env.drain()
+    assert (env.result(req)["outcome"], env.result(req)["detail"]) == ("converted", "1 day(s)")
+
+
 @pytest.mark.parametrize("got_to", ["claimed", "copied", "logged"])
 def test_accept_left_active_is_finished_once(env, got_to):
     """Whatever the crash left done, the day ends copied and recorded exactly once."""
@@ -411,7 +481,10 @@ def test_accept_left_active_is_finished_once(env, got_to):
         made.parent.mkdir(parents=True)
         made.write_bytes((env.q.root / "jobs" / job / "out/2021" / made.name).read_bytes())
     if got_to == "logged":
-        aw.append_jsonl(env.rinex2 / "accepted.jsonl", {"file": "2021/APAR0550.21o.gz"})
+        aw.append_jsonl(
+            env.rinex2 / "accepted.jsonl",
+            {"file": "2021/APAR0550.21o.gz", "sha256": aw.sha256(made)},
+        )
     env.drain()
     assert env.result(req)["outcome"] == "accepted"
     assert len(aw.read_jsonl(env.rinex2 / "accepted.jsonl")) == 1
@@ -445,22 +518,43 @@ def test_accepted_day_is_listed_until_the_team_has_it(env):
     assert states() == []
 
 
-# --- retention ---------------------------------------------------------------------------------------------
+# --- raw files are never deleted -----------------------------------------------------------------------------
 
 
-def test_prune_keeps_a_job_still_waiting_for_a_decision(env):
-    waiting, decided = env.convert(), env.convert()
+def test_nothing_the_worker_does_removes_or_changes_a_raw_file(env):
+    """The maintainer's rule, 2026-12-22: not after conversion, and not by age."""
+
+    def raw_files() -> dict[str, tuple[bytes, int]]:
+        return {
+            str(p.relative_to(env.q.root)): (p.read_bytes(), p.stat().st_mtime_ns)
+            for p in (env.q.root / "uploads").rglob("*")
+            if p.is_file()
+        }
+
+    accepted, rejected, unanswered = env.convert(), env.convert(), env.convert()
+    before = raw_files()
+    assert len(before) == 3
     env.drain()
-    env.decide(REJECT, decided["id"], "2021-02-24", reason="no")
+    env.decide(ACCEPT, accepted["id"], "2021-02-24")
+    env.decide(REJECT, rejected["id"], "2021-02-24", reason="short")
     env.drain()
-    w = env.worker()
-    assert w.prune() == []
-    env.now += dt.timedelta(days=aw.KEEP_DAYS + 1)
-    assert sorted(w.prune()) == sorted(
-        [f"jobs/{decided['id']}", f"uploads/{decided['upload_id']}"]
-    )  # fmt: skip
-    assert (env.q.root / "uploads" / waiting["upload_id"]).is_dir()
-    assert (env.q.root / "jobs" / waiting["id"]).is_dir()
+    env.plan(die=True, days=[])
+    failed = env.convert(upload_id=unanswered["upload_id"])
+    interrupted = env.convert(upload_id=accepted["upload_id"])
+    env.q.claim(env.q.queue / f"{interrupted['id']}.json")
+    env.now += dt.timedelta(days=5000)
+    env.drain()
+    assert env.result(failed)["outcome"] == "failed"
+    assert env.result(interrupted)["outcome"] == "interrupted"
+    assert raw_files() == before
+    for req in (accepted, rejected, unanswered):
+        assert (env.q.root / "jobs" / req["id"] / "out/2021/APAR0550.21o.gz").is_file()
+
+
+def test_an_upload_is_read_only(env):
+    folder = env.q.root / "uploads" / env.upload()
+    assert folder.stat().st_mode & 0o222 == 0
+    assert (folder / "APAR055a.m00").stat().st_mode & 0o222 == 0
 
 
 # --- command line -------------------------------------------------------------------------------------------
@@ -481,6 +575,34 @@ def test_command_line_queues_and_lists(env, capsys, monkeypatch):
     assert list((env.q.root / "uploads").iterdir()) == before  # refused before the copy
     assert aw.main([*state, "reject", job, "2021-02-24", "--by", "ABC"]) == 2  # no reason
     assert aw.main([*state, "run", "--once"]) == 2  # $D not set
+
+
+def test_list_shows_a_waiting_job_however_many_came_after(env, capsys):
+    job = converted(env)
+    env.plan(days=[HELD], rc=2)
+    for _ in range(3):
+        converted(env)
+    assert aw.main(["--state-dir", str(env.q.root), "list", "-n", "2"]) == 0
+    out = capsys.readouterr().out
+    assert job in out and "waiting for a decision: 2021-02-24" in out
+    assert out.count("  done ") == 3
+
+
+def test_upload_is_a_checked_copy_that_leaves_the_original_alone(env, monkeypatch):
+    raw = env.tmp / "APAR055a.m00"
+    raw.write_bytes(b"raw")
+    os.utime(raw, (1_000_000_000, 1_000_000_000))
+    copy = env.q.root / "uploads" / aw.import_files(env.q, [raw]) / raw.name
+    assert (copy.read_bytes(), copy.stat().st_mtime) == (b"raw", 1_000_000_000)
+
+    def damaged(src, dst):
+        Path(dst).write_bytes(b"ra")
+
+    monkeypatch.setattr(aw.shutil, "copy2", damaged)
+    with pytest.raises(OSError, match="does not match"):
+        aw.import_files(env.q, [raw])
+    assert list((env.q.root / "uploads").iterdir()) == [copy.parent]
+    assert raw.read_bytes() == b"raw"
 
 
 def test_find_copies_looks_in_the_year_and_the_top_folder(tmp_path):

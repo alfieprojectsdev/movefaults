@@ -10,7 +10,7 @@ Convert page (`rinex_conversion_design.md`) and the modelling pages
 
 **Where the build differs from the design below:**
 - **`convert-reject` was added.** Without it a day nobody wants would wait for a
-  decision, and keep its job from being pruned, for ever.
+  decision for ever.
 - **Accept copies, it doesn't move.** `$D` is on another filesystem, and the job
   folder then still shows what was converted. The copy is linked into place, never
   over an existing day, in any form (`.d.gz`, `.o`, either case).
@@ -98,12 +98,16 @@ there's only one writer.
   them keeps memory and CPU predictable next to the BPE.
 - **Run at low priority** (`nice 10`) so a bootstrap never slows the BPE.
 - **A time limit per kind,** with the process group killed when it passes,
-  as the BPE worker does: convert 30 min, grid 10 min, bootstrap 60 min.
+  as the BPE worker does: convert 30 min (and 5 min for one teqc call, so a file
+  that hangs it is held and the others are converted), grid 10 min, bootstrap 60 min.
 - **Uploads are capped** at the console. The BLQ check already reads a
   capped stream. A day of 15 s raw data is about 1.5 MB, so 200 MB per
   upload covers a month for one station.
-- **Retention:** `uploads/` and `jobs/` older than 90 days are pruned, except
-  a convert job with days still in holding.
+- **Nothing is deleted.** Raw files from receivers are kept for good, converted or
+  not (`docs/SETTLED.md` section 3, 2026-12-22), and so are the jobs' outputs. An
+  upload is made read-only once it is copied and checked. This design first said 90
+  days. Uploads sit on gps3's root disk (142 GB free on 2026-12-22, about 1.5 MB a
+  station-day), so a larger disk will be needed one day. Move them, don't prune.
 
 ## Crash and restart
 

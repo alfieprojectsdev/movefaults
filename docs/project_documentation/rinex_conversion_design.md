@@ -198,17 +198,27 @@ with the Windows scripts.
 Decided 2026-12-08 (the maintainer, on the recommendations below): upload
 through the console, RINEX 2, and accepted days to `$D/RINEX2/<year>/`.
 
-**Who returns converted days to the file server: proposed 2026-12-22, awaiting
-the maintainer.** gps3 lists each accepted day until its own copy of the file
+**Raw files are never deleted, even after conversion** (maintainer, 2026-12-22).
+See `analysis_jobs_design.md`, *Limits*.
+
+**Who uploads converted RINEX files to the file server: interim, 2026-12-22.** The
+maintainer called the first row below a feasible interim solution. gps3 lists each accepted day until its own copy of the file
 server holds that day with the same observations (`bernese-analysis-worker
 returns`). Nobody ticks a box. The list is only as current as the last
 `transfer_phivolcs_datapool.py` run.
 
 | Who uploads | For | Against |
 |---|---|---|
-| **The person who uploaded the raw files (recommended)** | already at a PC that reaches the file server, and knows the station; no hand-over between people | has to come back after someone else accepts; the console needs a download button |
+| **The person who uploaded the raw files (interim choice)** | already at a PC that reaches the file server, and knows the station; no hand-over between people | has to come back after someone else accepts; the console needs a download button |
 | The person who accepted, through an uploader | the accepting operator answers for the day | a hand-over by message, which is what gets forgotten |
 | gps3 itself, into a drop folder | no manual step | needs a write account on the system of record, and breaks the rule that gps3 never writes there |
+
+The BSW 5.2 runs don't change. Two things for the Convert page:
+- **Download gives plain RINEX (`.21o`) by default.** Most 2024 to 2026 files in the
+  copy of the file server are plain, in the top `PHIVOLCS` folder. Older years are
+  mostly Hatanaka and gzip, in year folders. Confirm both with the 5.2 operator.
+- **New days and replacements are listed apart.** Replacing a day the file server
+  has changes a later 5.2 rerun, so that is the 5.2 operator's decision each time.
 
 1. **Narrow the settled "not ported" entry to campaign data.** Done in this
    change, on the evidence above.
