@@ -1,18 +1,26 @@
 # Fault model priors: defaults and ranges for 2-D profile models
 
-**Status: literature defaults, not yet signed off.** These are starting values
+**Status: INTERIM since 2026-12-23, pending the team's review in January 2027**
+(`docs/SETTLED.md`, section 3). The console may offer these values as editable
+defaults, each with its source, shown as "literature, not fitted". They are held in
+`modeling/fault_defaults.py`; change this page first, then that file.
+
+These are starting values
 for the 2-D dislocation profile models (screw dislocation or Okada, strike-slip,
 plus block motion) of the Philippine Fault. They come from a literature review
-done on 2026-11-13. A geologist should review this page once before the console
-offers its values as defaults (`docs/SETTLED.md`, section 6). The person running
-a model can always change them.
+done on 2026-11-13. The person running a model can always change them.
+
+**The depth ranges below are plausible values, not search limits.** The interim
+search covers 1 to 40 km for every segment, so it always holds 10 to 35 km. Where the
+literature says a segment creeps, compare with the creep model instead of narrowing
+the search.
 
 Read with:
 
 - [`dislocation_model_results.md`](dislocation_model_results.md): what PHIVOLCS
   has already run, segment by segment.
 - [`inversion_method_decision.md`](inversion_method_decision.md): the method
-  choice still waiting on PHIVOLCS.
+  choice: interim, waiting on the team's review.
 - [`analysis_port_assessment.md`](analysis_port_assessment.md): the defects
   found in the MATLAB being ported.
 

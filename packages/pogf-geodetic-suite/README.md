@@ -20,6 +20,8 @@ MATLAB. Status as of 2026-10-14: about 75%, 18 modules, 260 tests.
 | `timeseries/gmt.py` | GMT `psvelo` files; sites whose final interval is under a year are withheld |
 | `modeling/disloc.py` | Okada 1985 surface dislocation, replacing `disloc.mexw64` |
 | `modeling/dc3d.py`, `modeling/disloc3d.py` | Okada 1992 DC3D and the `disloc3d` calling convention, replacing `disloc3d.mexw64`. No MATLAB binary is left in the modelling chain |
+| `modeling/interseismic.py` | the interim profile fit: grid search, regional trend, bootstrap (pending team review) |
+| `modeling/fault_defaults.py` | literature fault values per segment with their sources, not fitted |
 | `modeling/inversion.py` | the 2-D interseismic grid-search inversion (port of `analysis/03 Yu`) |
 
 ## Conventions that are settled
@@ -51,5 +53,5 @@ fix did not build. The RINEX QC tests mock the subprocess, so they need neither
 
 - `docs/project_documentation/automation_stages.md`: stage 3, coordinates → velocities
 - `docs/project_documentation/velocity_outlier_policy_delta.md`: what the port found in published velocities
-- `docs/project_documentation/inversion_method_decision.md`: which inversion method to port next (awaiting sign-off)
+- `docs/project_documentation/inversion_method_decision.md`: which inversion method to use (interim choice, pending team review)
 - `docs/project_documentation/gfzrnx_vs_teqc_rinex3_evidence.md`
