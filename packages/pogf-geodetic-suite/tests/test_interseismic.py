@@ -316,6 +316,29 @@ def test_the_tiers():
     assert tier(np.linspace(5, 100, 20)) == interseismic.NEITHER  # one side only
 
 
+@pytest.mark.parametrize(
+    ("x", "tier"),
+    [
+        ([-100, -15, 15, 100], interseismic.NEITHER),
+        ([-100, -60, -15, 15, 100], interseismic.NEITHER),
+        ([-100, -20, -10, 10, 20, 100], interseismic.RATE_ONLY),
+        ([-100, -20, -10, 5, 10, 20, 100], interseismic.RATE_AND_DEPTH),
+    ],
+)
+def test_a_tier_is_only_given_to_enough_stations_to_fit_it(x, tier):
+    """Well-placed stations, but the fit needs a minimum number of them too."""
+    x = np.array(x, float)
+    c = interseismic.coverage(profile_data(x * 0, x))
+    assert c.sigma_rate <= interseismic.COVERAGE_LIMITS["rate_with_depth"]
+    assert c.sigma_depth <= interseismic.COVERAGE_LIMITS["depth"]
+    assert c.tier == tier
+    if tier == interseismic.NEITHER:
+        with pytest.raises(interseismic.NotResolvableError, match="too few stations"):
+            gated(locked(x, 30, 15), x)
+    else:
+        assert gated(locked(x, 30, 15), x).fits["locked"].rate == pytest.approx(30, abs=1)
+
+
 def test_coverage_ignores_the_velocities_and_very_small_errors():
     a = interseismic.coverage(profile_data(X * 0, err=0.1))
     assert a == interseismic.coverage(profile_data(locked(X, 30, 15), err=1.0))

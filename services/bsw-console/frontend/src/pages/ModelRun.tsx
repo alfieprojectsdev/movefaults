@@ -3,7 +3,7 @@ import { href } from '../route'
 import type { ModelFit, ModelInterval, ModelName, ModelResult, ModelRunDetail } from '../types'
 import { Failed, Loading, TextViewer, When } from './common'
 import { usePoll } from './Convert'
-import { Coverage, InterimBanner, Literature, stateText, Withheld } from './Model'
+import { Coverage, FieldNotes, InterimBanner, Literature, stateText, Withheld } from './Model'
 import { MisfitChart, ProfileChart } from './ModelCharts'
 
 type Fitted = Extract<ModelResult, { state: 'fitted' }>
@@ -124,6 +124,7 @@ export default function ModelRun({ job }: { job: string }) {
       {d.state === 'done' && !r && <div className="banner warn"><span>{d.detail}</span></div>}
       {r && (
         <>
+          <FieldNotes notes={r.field_notes} />
           {r.state === 'fitted' && <Answer d={d} r={r} />}
           <section className="panel pad stack"><h2>What the stations could resolve</h2><Coverage rows={r.coverage} /></section>
           {d.defaults && (

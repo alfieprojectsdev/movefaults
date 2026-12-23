@@ -440,7 +440,7 @@ export type ModelCoverage = {
 }
 export type ModelName = 'none' | 'creep' | 'locked'
 export type ModelStation = { station: string; x_km: number; v: number; sigma: number; residual?: Record<ModelName, number> }
-export type ModelPreview = { stations: ModelStation[]; withheld: { station: string; reason: string }[]; coverage: ModelCoverage[] }
+export type ModelPreview = { stations: ModelStation[]; withheld: { station: string; reason: string }[]; coverage: ModelCoverage[]; field_notes: string[] }
 export type ModelFit = {
   trend_fitted: boolean; trend_at_limit: boolean; offset: number; trend_per_100km: number
   rate: number | null; x0: number | null; depth: number | null; chi2: number; reduced_chi2: number; dof: number; at_edge: string[]

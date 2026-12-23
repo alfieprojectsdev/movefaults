@@ -100,6 +100,14 @@ def test_the_preview_says_what_could_be_fitted_and_queues_nothing(page, monkeypa
     assert not list((page.root / "queue").glob("*")) and not (page.root / "tables").exists()
 
 
+def test_the_field_s_own_warnings_are_shown_before_and_after_a_run(page, monkeypatch):
+    text = "# warning: two datums\n" + field()
+    monkeypatch.setattr(timeseries, "field_export", lambda *a: ("f.csv", text))
+    assert page.post(FORM, "/api/models/preview").json()["field_notes"] == ["two datums"]
+    d = page.get(f"/api/models/{page.fitted()}").json()
+    assert d["result"]["field_notes"] == ["two datums"]
+
+
 def test_the_list_holds_model_runs_only_and_the_defaults(page):
     job = page.fitted()
     d = page.get("/api/models").json()

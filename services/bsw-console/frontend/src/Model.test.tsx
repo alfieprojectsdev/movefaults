@@ -20,7 +20,7 @@ const list = (over: Partial<ModelList> = {}): ModelList => ({
 })
 const cover = (tier: ModelCoverage['tier']): ModelCoverage[] => [{ depth: 20, tier, sigma_rate: 3, sigma_depth: null, n_left: 4, n_right: 5 }]
 const stations = [-60, -10, 8, 70].map((x_km, i) => ({ station: `S00${i}`, x_km, v: x_km / 5, sigma: 1, residual: { none: 1, creep: 2, locked: 0.4 } }))
-const preview = (tier: ModelCoverage['tier']): ModelPreview => ({ stations, withheld: [{ station: 'LATE', reason: 'only 0.2 yr' }], coverage: cover(tier) })
+const preview = (tier: ModelCoverage['tier']): ModelPreview => ({ stations, withheld: [{ station: 'LATE', reason: 'only 0.2 yr' }], coverage: cover(tier), field_notes: ['the CRD files use more than one geodetic datum'] })
 const TS = { configured: true, available: true, campaign: 'PHSUP', reference: null, all_stations: ['PIMO', 'S000'], stations: [] }
 
 type Call = { url: string; body: any }
@@ -71,6 +71,7 @@ it('sends what was typed, after the stations were checked', async () => {
   const calls = await open('rate-only')
   expect(screen.getByText(/The depth is held at the value given/)).toBeTruthy()
   expect(screen.getByText(/LATE \(only 0.2 yr\)/)).toBeTruthy()
+  expect(screen.getByText(/more than one geodetic datum/)).toBeTruthy()
   fireEvent.click(button(/Run the fit/))
   await settle()
   expect(calls.map((c) => c.url)).toEqual(['/api/models/preview', '/api/models'])
@@ -104,6 +105,15 @@ it('leaves the direction empty where no source gives one', async () => {
   expect((screen.getByLabelText(/Direction, degrees/) as HTMLInputElement).value).toBe('')
   expect(screen.getByText(/No profile direction is in the table/)).toBeTruthy()
   expect(button(/Check the stations/).disabled).toBe(true)
+})
+
+it('says why a campaign offers no reference station', async () => {
+  serve({ '/api/models': list(), '/api/campaigns/PHSUP/time-series': { configured: true, available: false, campaign: 'PHSUP', reference: null, stations: [], message: 'No daily final CRDs for PHSUP.' } })
+  render(<Model />)
+  await settle()
+  type(/Velocities from/, 'PHSUP')
+  await settle()
+  expect(screen.getByText('No daily final CRDs for PHSUP.')).toBeTruthy()
 })
 
 it('names what is missing or out of order', () => {
@@ -144,6 +154,7 @@ it('shows a held depth as held, with the rate at both ends of its range', async 
   expect(row(/Creeping/)).toMatch(/22\.6.*at its limit/)
   expect(screen.getByText(/The depth was not fitted\. literature, not fitted: Some et al\. 2020/)).toBeTruthy()
   expect(screen.getByText('The model fits poorly.')).toBeTruthy()
+  expect(screen.getByText(/more than one geodetic datum/)).toBeTruthy()
 })
 
 it('does not call a depth someone typed literature', async () => {

@@ -126,6 +126,23 @@ def read_field(path: Path | io.StringIO) -> tuple[pd.DataFrame, pd.DataFrame]:
     return df[why == ""].reset_index(drop=True), df[why != ""].reset_index(drop=True)
 
 
+def field_notes(text: str) -> list[str]:
+    """What the field export's header warns about: its `warning` and `left out` lines.
+
+    A station left out has no row, so nothing else in the table says it is missing.
+    """
+    notes = []
+    for line in text.splitlines():
+        if not line.startswith("#"):
+            break
+        kind, _, rest = line[1:].strip().partition(": ")
+        if kind == "warning":
+            notes.append(rest)
+        elif kind == "left out":
+            notes.append(f"left out of the velocity field: {rest}")
+    return notes
+
+
 def on_plane(field: pd.DataFrame, origin_lonlat: tuple[float, float]) -> pd.DataFrame:
     """The table the profile model reads: metres from the origin, speed and azimuth."""
     lon0, lat0 = origin_lonlat
@@ -180,6 +197,7 @@ def run_files(velocities: Path, settings: Path, out: Path) -> dict[str, Any]:
     field, held = read_field(velocities)
     result: dict[str, Any] = {
         "labels": [model.INTERIM], "settings": asdict(s), "withheld": _withheld(held, s),
+        "field_notes": field_notes(velocities.read_text(encoding="utf-8")),
     }  # fmt: skip
     try:
         r = model.run_gated(

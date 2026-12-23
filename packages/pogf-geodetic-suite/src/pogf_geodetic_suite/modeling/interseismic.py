@@ -87,6 +87,9 @@ COVERAGE_REACH = 6.0  # locking depths: stations farther than this add almost no
 COVERAGE_SIGMA = 1.0  # mm/yr: formal velocity errors understate the real ones
 RATE_AND_DEPTH, RATE_ONLY, NEITHER = "rate-and-depth", "rate-only", "neither"
 COVERAGE_LIMITS = {"rate": 6.0, "rate_with_depth": 4.0, "depth": 7.0}  # 1-sigma, mm/yr and km
+# The fit's own floor. Locked, with an offset, a trend and a searched position: 5 free
+# parameters when the depth is searched too, 4 when it is held.
+MIN_STATIONS = {RATE_AND_DEPTH: 5 + MIN_DOF, RATE_ONLY: 4 + MIN_DOF}
 DEPTH_WIDE_KM = 4 * COVERAGE_LIMITS["depth"]  # a 95% range wider than this resolves no depth
 DEPTH_AXIS = np.arange(1.0, 41.0)  # km, for the misfit against depth
 # A grid node whose linear terms can't be told apart (scaled determinant) is no model.
@@ -464,7 +467,8 @@ def coverage(data: ProfileData, depth: float = COVERAGE_DEPTHS[0]) -> Coverage:
     """Expected errors of rate and locking depth from where the stations are.
 
     Linearised about COVERAGE_RATE at the trace (x = 0), with an offset. Uses the
-    stations' positions and errors, never their velocities.
+    stations' positions and errors, never their velocities. A layout with fewer
+    stations than a fit needs (MIN_STATIONS) is not given that tier.
     """
     near = np.abs(data.x_km) <= COVERAGE_REACH * depth
     x, err = data.x_km[near], np.maximum(data.err[near], COVERAGE_SIGMA)
@@ -494,10 +498,15 @@ def coverage(data: ProfileData, depth: float = COVERAGE_DEPTHS[0]) -> Coverage:
         return Coverage(depth, NEITHER, None, None, left, right)
     rate, deep = float(s[0]), float(s[1])
     lim = COVERAGE_LIMITS
-    if rate <= lim["rate_with_depth"] and deep <= lim["depth"]:
+    n = len(data)  # all of them: the fit uses the ones out of reach too
+    if (
+        rate <= lim["rate_with_depth"]
+        and deep <= lim["depth"]
+        and n >= MIN_STATIONS[RATE_AND_DEPTH]
+    ):
         tier = RATE_AND_DEPTH
     else:
-        tier = RATE_ONLY if rate <= lim["rate"] else NEITHER
+        tier = RATE_ONLY if rate <= lim["rate"] and n >= MIN_STATIONS[RATE_ONLY] else NEITHER
     return Coverage(depth, tier, rate, deep, left, right)
 
 
@@ -599,7 +608,7 @@ class NotResolvableError(ValueError):
             "every station is on one side of the fault"
             if not (c.n_left and c.n_right)
             else "too few stations, or none in the right places"
-            if c.sigma_rate is None
+            if c.sigma_rate is None or c.sigma_rate <= COVERAGE_LIMITS["rate"]
             else f"the rate would be uncertain by {c.sigma_rate:.0f} mm/yr"
         )
         super().__init__(

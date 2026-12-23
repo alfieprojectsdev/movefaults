@@ -72,6 +72,24 @@ def test_a_withheld_station_is_not_used_and_is_named(tmp_path):
     assert "S003" not in [s["station"] for s in r["stations"]]
 
 
+def test_what_the_field_warns_about_is_kept_with_the_result(tmp_path):
+    header = (
+        "# velocities relative to station REF0\n"
+        "# left out: GONE: no segment has 3 epochs\n"
+        "# warning: the CRD files use more than one geodetic datum\n"
+    )
+    v, s = tmp_path / "v.csv", tmp_path / "s.json"
+    s.write_text(json.dumps(SETTINGS))
+    notes = [
+        "left out of the velocity field: GONE: no segment has 3 epochs",
+        "the CRD files use more than one geodetic datum",
+    ]
+    for x in (X, np.linspace(5, 100, 12)):  # fitted, and not resolvable
+        v.write_text(header + field(x).to_csv(index=False))
+        assert ir.run_files(v, s, tmp_path / "out")["field_notes"] == notes
+    assert run(tmp_path, field())["field_notes"] == []
+
+
 def test_a_station_named_NULL_is_a_station(tmp_path):
     df = field()
     df.loc[3, "station"] = "NULL"

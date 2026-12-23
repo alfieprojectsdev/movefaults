@@ -39,7 +39,7 @@ export function Coverage({ rows }: { rows: ModelCoverage[] }) {
         <summary>How this was judged</summary>
         <div className="stack" style={{ marginTop: 8 }}>
           <p className="muted" style={{ maxWidth: '75ch', fontSize: 13 }}>
-            From where the stations are and how certain their velocities are, not from the velocities themselves: the errors to expect for a fault slipping 20 mm/yr. The first row decides. Rate and depth need errors within 4 mm/yr and 7 km; the rate alone needs 6 mm/yr. The test says nothing about a fault locked to only a few km.
+            From where the stations are and how certain their velocities are, not from the velocities themselves: the errors to expect for a fault slipping 20 mm/yr. The first row decides. Rate and depth need errors within 4 mm/yr and 7 km; the rate alone needs 6 mm/yr. A fit also needs enough stations on the profile: 7 for rate and depth, 6 for the rate alone. The test says nothing about a fault locked to only a few km.
           </p>
           <div className="scroll">
             <table className="t">
@@ -60,6 +60,17 @@ export function Coverage({ rows }: { rows: ModelCoverage[] }) {
 export function Withheld({ rows }: { rows: ModelPreview['withheld'] }) {
   if (!rows.length) return null
   return <p className="muted" style={{ fontSize: 13 }}>On the profile but without a usable velocity yet: {rows.map((w) => `${w.station} (${w.reason})`).join('; ')}.</p>
+}
+
+/** What the velocity field itself warns about: it applies to every run made from it. */
+export function FieldNotes({ notes }: { notes: string[] }) {
+  if (!notes.length) return null
+  return (
+    <div className="err-box">
+      <strong>About these velocities</strong>
+      <ul style={{ margin: '6px 0 0', paddingLeft: 20 }}>{notes.map((n) => <li key={n}>{n}</li>)}</ul>
+    </div>
+  )
 }
 
 export function Literature({ name, unit, v, label, read }: { name: string; unit: string; v: LitValue; label: string; read: Record<string, string> }) {
@@ -196,7 +207,7 @@ export function RunForm({ list, onSent }: { list: ModelList; onSent: () => void 
           </label>
         </div>
         {ts.error && <Failed error={ts.error} />}
-        {ts.data && !summary && 'message' in ts.data && <div className="banner warn">{ts.data.message}</div>}
+        {f.campaign && !ts.loading && !ts.error && ts.data && !summary?.all_stations?.length && 'message' in ts.data && <div className="banner warn">{ts.data.message}</div>}
         <span className="muted" style={{ fontSize: 13 }}>The reference station itself is not fitted. Choose a quiet one, with a long record: its own noise goes into every other station’s error, so it changes what the stations can resolve.</span>
         {segment && <SegmentNotes s={segment} d={list.defaults} />}
         {f.segment === OTHER && <p style={{ fontSize: 13 }}>No literature values are held for another fault. Give a depth and a range you can defend: the worldwide average is 14 ± 7 km (Wright et al. 2013).</p>}
@@ -227,6 +238,7 @@ export function RunForm({ list, onSent }: { list: ModelList; onSent: () => void 
       {look && (
         <fieldset disabled={busy !== null}>
           <legend>{look.stations.length} station(s) on this profile</legend>
+          <FieldNotes notes={look.field_notes} />
           <Coverage rows={look.coverage} />
           <ProfileChart stations={look.stations} />
           <Withheld rows={look.withheld} />

@@ -32,6 +32,7 @@ from pogf_geodetic_suite.modeling.interseismic_run import (
     PICKS,
     RESULT,
     RunSettings,
+    field_notes,
     preview,
     read_field,
 )
@@ -96,8 +97,10 @@ def look(s: Settings, body: dict) -> dict:
     """Which stations a run would use, and what they could resolve. Queues nothing."""
     c, reference, _, settings, _ = _form(s, body)
     try:
-        field, held = read_field(io.StringIO(_table(s, c, reference)))
-        return preview(field, held, RunSettings.from_dict(settings))
+        text = _table(s, c, reference)
+        field, held = read_field(io.StringIO(text))
+        found = preview(field, held, RunSettings.from_dict(settings))
+        return {**found, "field_notes": field_notes(text)}
     except ValueError as exc:
         raise HTTPException(422, _sentence(str(exc))) from None
 
