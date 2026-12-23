@@ -301,9 +301,10 @@ or the combination may undo it.
 **VADASE: require several stations to agree, each against its own noise**
 
 One station above 15 mm/s alarms today. RAPiD needs several stations at once, with a
-limit per station from its quiet time. Replay the Sarangani and TUA2 captures against
-a candidate rule first; keep the single-station alarm, marked as such, while only
-four stations are configured.
+limit per station from its quiet time. Replay the Sarangani capture against a candidate
+rule first: it must detect the earthquake and stay silent in the 37 minutes before it.
+TUA2 is one station, so rejecting it proves nothing about a multi-station rule. Keep the
+single-station alarm, marked as such, while only four stations are configured.
 
 *See `bernese_workflow_geonet_actions.md` §3 and `vadase_threshold_evidence.md`.*
 

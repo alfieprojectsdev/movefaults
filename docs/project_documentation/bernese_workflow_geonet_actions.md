@@ -350,9 +350,12 @@ RAPiD, the method behind GSI's REGARD, needs several stations at once and sets e
 limit from that station's own quiet-time noise. The evidence from our own captures
 is in the brief, §11.2.
 
-- **Test it on files first.** The ten-station Sarangani capture and the TUA2 capture
-  are enough to see whether a rule keeps the first and rejects the second. No live
-  change is needed for that.
+- **Test it on files first.** No live change is needed for that. The ten-station
+  Sarangani capture tests the rule both ways: it must detect the earthquake, and stay
+  silent in the 37 minutes before it. **TUA2 can't test the multi-station part:** it is
+  one station, so any rule that needs two rejects it, however bad its limits are. Use
+  it only to check the per-station limit. 37 minutes is too short to give a false-alarm
+  rate; that needs longer captures from several stations over the same hours.
 - **Allow for travel time.** The four Sarangani detections spread over 71 seconds
   across 196 km, so "at once" has to mean a window that fits the distance.
 - **Don't replace the single-station alarm yet.** Only four stations are configured
