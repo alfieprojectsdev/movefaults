@@ -182,9 +182,9 @@ Staff-identified bottleneck (2026-05-05): RXOBV3 (PID 221/222) silently drops st
 ## GEONET-derived (ANA-002 research, 2026-08-20)
 
 > Source: `geonet_bernese_strategy_research.md` (verified against primary sources)
-> and `bernese_workflow_geonet_actions.md`. None of these need the R740.
+> and `bernese_workflow_geonet_actions.md`. GEO-001 to GEO-005 don't need the R740.
 
-### ~~GEO-001~~ · P1 · S · **DONE** (PR #112, `bernese_workflow/fiducial_set.py`)
+### GEO-001 · P1 · S · **PARTIAL** — module DONE (PR #112, `bernese_workflow/fiducial_set.py`); no run calls it
 **Record the fiducial set in the provenance record**
 
 `ADDNEQ2.INP` resolves its datum from `FREESTA_F = ${P}/PHIVOLCS\STA\REF190110.FIX`,
@@ -196,6 +196,10 @@ about it and is currently unrecorded.
 - Read the resolved `.FIX` at campaign build; record filename, content hash, station list
 - Fail loudly if unresolvable rather than letting BPE fall back silently
 - Confirm `panel_sanitizer.py` covers the Windows separator in `FREESTA_F`
+- **Open (found 2026-12-22):** nothing outside its tests imports `fiducial_set.py`,
+  so runs still don't record their datum. The live panel names a placeholder that BSW
+  replaces per session, so read each session's `STA/REF_*.FIX` after its solve (not at
+  run start) and write the file name, hash and station list to the ledger.
 
 *Files: `campaign_builder.py`, `orchestrator.py`. See `provenance_record_design.md`.*
 
@@ -212,7 +216,7 @@ Also: R2S_FIN estimates zenith delay at `01 00 00` while every upstream panel is
 `02 00 00` — possibly deliberate, currently undocumented.
 
 - Decide deliberately, make panels agree, document the reasoning
-- **Do NOT shorten the troposphere interval.** POGF's final solve is already
+- **Do NOT shorten the zenith delay interval** (gradients: GEO-007). POGF's final solve is already
   hourly — shorter than the 3-hourly GSI used on PHIVOLCS' own Mindanao data
 
 *Files: `config/bernese/gpsuser52-luzon/OPT/*/GPSEST.INP`*
@@ -278,6 +282,42 @@ occupation) → site pairs by observation overlap.
 
 Blocked on: GSI's answer to enquiry Q1 (cluster sizing + recombination), and on
 RH-006 measurement showing whether tuning alone suffices.
+
+---
+
+### GEO-007 · P2 · M
+**Compare 3-hour troposphere gradients with 24-hour ones**
+
+F5's GEONET step uses 3 hours; gps3's final step uses 24. Measure before changing
+anything: same days both ways, separate result folder, scatter compared with
+`coord_repeatability.py`. Change the spacing in both `GPSEST.INP` and `ADDNEQ2.INP`,
+or the combination may undo it.
+
+*See `bernese_workflow_geonet_actions.md` §2.4.*
+
+---
+
+### GEO-008 · P2 · M
+**VADASE: require several stations to agree, each against its own noise**
+
+One station above 15 mm/s alarms today. RAPiD needs several stations at once, with a
+limit per station from its quiet time. Replay the Sarangani capture against a candidate
+rule first: it must detect the earthquake and stay silent in the 37 minutes before it.
+TUA2 is one station, so rejecting it proves nothing about a multi-station rule. Keep the
+single-station alarm, marked as such, while only four stations are configured.
+
+*See `bernese_workflow_geonet_actions.md` §3 and `vadase_threshold_evidence.md`.*
+
+---
+
+### GEO-009 · P2 · S · outside this repository
+**Real-time positioning must not depend on one orbit and clock stream**
+
+REGARD's PPP failed in a 2025 M7.5 when its only stream stopped. Requirement for the
+in-house streaming software: a second independent stream, a stale-stream alarm, and a
+record of which stream was used.
+
+*See `bernese_workflow_geonet_actions.md` §3.*
 
 ---
 

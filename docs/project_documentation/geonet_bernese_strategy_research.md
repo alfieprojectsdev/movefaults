@@ -14,9 +14,13 @@ question the task was left open on.
 |---|---|
 | **[FIG13]** | Imakiire, T., "GNSS CORS and Reference Frame (GEONET by GSI: part 1)", FIG Commission 5 Technical Seminar *Reference Frame in Practice*, 2013. PDF read directly. |
 | **[TSU17]** | Tsuji, H., Hatanaka, Y., Hiyama, Y., Yamaguchi, K., Furuya, T., Kawamoto, S., Fukuzaki, Y., "Twenty-Year Successful Operation of GEONET", *Bulletin of the GSI* Vol. 65, Dec 2017. PDF read directly. |
-| **[TAK23]** | Takamatsu, N., Muramatsu, H., Abe, S., Hatanaka, Y., Furuya, T., Kakiage, Y., Ohashi, K., Kato, C., "New GEONET analysis strategy at GSI…", *Earth, Planets and Space*, 2023, DOI 10.1186/s40623-023-01787-7. **Abstract only** — full text bot-blocked on every route tried; metadata and abstract verified via OpenAlex and Semantic Scholar. |
+| **[TAK23]** | Takamatsu, N., Muramatsu, H., Abe, S., Hatanaka, Y., Furuya, T., Kakiage, Y., Ohashi, K., Kato, C., "New GEONET analysis strategy at GSI…", *Earth, Planets and Space*, 2023, DOI 10.1186/s40623-023-01787-7. Abstract verified in August via OpenAlex and Semantic Scholar. **Article text read in full on 2026-12-22, in a separate session** (not its Table 3 or supplement); see §11. |
 | **[TOB15]** | Tobita, M., Suito, H., Kobayashi, T., Kawamoto, S., Yamanaka, M., Suzuki, A., Enya, T., Honda, M., Imakiire, T., Luis, A., Pelicano, A., Bacolcol, T., Ohkura, T., "Continuous GPS Observations on Mindanao", *Journal of Disaster Research* 10(1), 2015, DOI 10.20965/jdr.2015.p0067. **GSI–PHIVOLCS co-authored.** PDF read directly. |
 | **[OHK15]** | Ohkura, T., Tabei, T., Kimata, F., Bacolcol, T.C., et al., "Plate Convergence and Block Motions in Mindanao Island…", *Journal of Disaster Research* 10(1), 2015. Companion campaign-GPS paper, same programme, no GSI authors. |
+| **[OHT12]** | Ohta, Y., et al., "Quasi real-time fault model estimation for near-field tsunami forecasting based on RTK-GPS analysis: Application to the 2011 Tohoku-Oki earthquake (Mw 9.0)", *JGR* 117, B02311, 2012, DOI 10.1029/2011JB008750. The RAPiD paper. Read 2026-12-23 (§11). |
+| **[OHN24]** | Ohno, K., Ohta, Y., Takamatsu, N., Munekane, H., Iguchi, M., "Real-time modeling of transient crustal deformation…", *Earth, Planets and Space* 76, 140, 2024, DOI 10.1186/s40623-024-02068-7. Read 2026-12-22 (§11). |
+| **[OHN26]** | Ohno, K., et al., "Stabilizing REGARD with real-time MCMC uncertainty quantification and precise point positioning", *Earth, Planets and Space* 78, 182, 2026, DOI 10.1186/s40623-026-02513-9. Read 2026-12-23 (§11). |
+| **[TAK26]** | Takamatsu, N., Ohta, Y., He, S., Brack, A., "A novel real-time PPP-AR framework for continuous crustal deformation monitoring across Japan", *Earth, Planets and Space* 78, 218, 2026, DOI 10.1186/s40623-026-02547-z. Read 2026-12-23 (§11). |
 | **[REPO]** | Verified against this repository's own Bernese config, not from memory. |
 | **[MEM]** | Project memory / prior session notes — second-hand, flagged where it matters. |
 
@@ -247,6 +251,8 @@ separate from the daily Bernese solution, both answering "how big, where" in
 minutes. A direct comparison of RAPiD's STA/LTA constants against VADASE's
 leaky-integrator and `ReceiverMode` thresholds is a natural small follow-up.
 
+*(Update 2026-12-23: the comparison is made in §11.2, from [OHT12] itself.)*
+
 ### 4.2 The administrative response — the transferable part
 When estimated strain exceeded **2 ppm** in a prefecture, GSI **formally
 suspended survey data** for the affected control stations — **438** GNSS-based
@@ -350,10 +356,10 @@ Gemini-assisted** (confirmed by the user), and it shows:
 | Q3/R3/F3 tiering | **Adapt** — a rapid tier is already run by hand after major earthquakes (corrected 2026-08-24) | Automate the existing manual practice; capture the procedure first |
 | Backbone/regional cluster partitioning | **Not yet** — mechanics unresolved | Ask GSI; revisit if network size or wall-clock time becomes a constraint |
 | Single-station fiducial reference frame | **Skip** — POGF's multi-station minimum constraint is the stronger design | N/A |
-| RAPiD real-time detection parameters | **Adapt** — compare against VADASE's thresholds | Small follow-up, independent of R740 |
+| RAPiD real-time detection parameters | **Adapt** — several stations at once, a threshold per station from its own quiet time (§11.2) | GEO-008; test on the captures already held |
 | Strain-threshold freeze-and-reissue | **Adopt** | Governance doc — can be written now, no code |
 | Semi-dynamic datum correction model | **Adopt** — highest-value new idea | Scoped follow-up once routine pipeline is stable |
-| Troposphere intervals | **No change** — POGF's final solve is already hourly, shorter than GSI's Philippine precedent (§8) | Ask GSI what F5 uses; do not shorten blindly |
+| Troposphere intervals | Zenith delay: **no change**, F5 is hourly too. Gradients: F5 uses 3 h in its GEONET step, POGF 24 h (§11.1) | GEO-007: one comparison run before any change |
 | Troposphere mapping function consistency | **Fix** — `WET_GMF` vs `WET_NIELL` split across panels looks unintentional (§8) | Cheap, decide deliberately |
 | GEONET hardware scale | Reassurance only | N/A |
 
@@ -435,17 +441,17 @@ function.
 - Cluster sizes and membership rules; **the network size at which partitioning
   becomes necessary** — still open, and the one that decides whether PH needs
   partitioning at all.
-- What "global network processing" means concretely in F5, and how it interacts
-  with the single-fixed-station datum.
-- The actual troposphere estimation intervals in F5 (before and after) — the
-  abstract states the finding without the numbers.
+- ~~What "global network processing" means concretely in F5, and how it interacts
+  with the single-fixed-station datum.~~ **Answered 2026-12-22**, §11.1.
+- ~~The actual troposphere estimation intervals in F5 (before and after) — the
+  abstract states the finding without the numbers.~~ **Answered 2026-12-22**, §11.1.
 - Whether coseismic step detection is automated inside the routine daily
   pipeline, or whether the administrative path (§4.2) is the only mechanism.
 - **Whether GSI applies different ionosphere handling at its own equatorial
   stations** (Mindanao, Sumatra, Java, Tarawa, Kiritimati). GEONET's strategy
   shows none, but GEONET is mid-latitude; GSI's out-of-Japan network is not.
 
-Every one of these is a question in the drafted enquiry to GSI
+The ones still open are questions in the drafted enquiry to GSI
 (`temp/gsi-enquiry-draft.md`).
 
 ---
@@ -594,3 +600,110 @@ backbone/regional cluster naming; the 2 ppm / 438 stations / ~44,000 points
 freeze; the semi-dynamic datum origin (April 2009, from F3); REGARD's
 independence from Bernese; the single-fixed-station datum; and the
 adapt-not-adopt recommendation itself, which none of the corrections disturb.
+
+## 11. Full-text update, 2026-12-23
+
+Five papers were read after this brief was written: [TAK23], [OHN24], [OHN26],
+[TAK26] and [OHT12]. They were read in a separate session, text only (no
+supplements), and the GEONET figures below come from that session's notes. They
+were **not re-checked against the papers when this section was written**: the
+publisher's site refused the automated re-read of [TAK23]. Check a figure
+against its paper before building on it. Everything about gps3 and VADASE was
+checked in this repository and on gps3 on 2026-12-23.
+
+The papers themselves stay out of this repository. Cite them by DOI.
+
+**The verdict does not change: adapt, not adopt.** Two things are new: one
+troposphere setting where POGF differs from F5, and a direct comparison of
+RAPiD with VADASE.
+
+### 11.1 The daily solution: F5 against gps3
+
+F5 is a two-step scheme [TAK23]:
+
+1. A **reference station analysis**: more than 100 IGS stations (up to 130) plus
+   five GEONET stations, under a no-net-translation constraint in
+   ITRF2014/IGb14.
+2. A **GEONET station analysis** of every station with the Tsukuba reference
+   fixed, in three clusters: a backbone of about 20, just under 1,000, and about
+   300 stations.
+
+So the single fixed station is still there, but it is now tied to ITRF2014 by
+the first step every day. That does not reopen the datum decision in
+`docs/SETTLED.md` §3: it is the "daily wide-area solution" that entry says a
+fixed station needs.
+
+| Setting | F5, reference step | F5, GEONET step | gps3, final step (`R2S_FIN`) |
+|---|---|---|---|
+| Zenith delay interval | 1 h | 1 h | 1 h |
+| Gradient interval | 24 h | **3 h** | **24 h** |
+| Mapping function | GMF | VMF1 | `WET_GMF3` |
+
+The gps3 column is `NUMPAR`, `NUMGRD` and `MAPPNG` in the live
+`~/GPSUSER/OPT/R2S_FIN/GPSEST.INP` [REPO].
+
+**The zenith interval is settled:** gps3 already matches F5. **The gradient
+interval is the one difference.** It is a reason to run a comparison, not to
+change the panel:
+
+- The abstract credits the shorter troposphere intervals together. This brief
+  has no figure for what the gradient interval did by itself.
+- 4.5 times as many gradient parameters per station (18 a day, not 4) makes a larger normal
+  equation, and gps3 has met that limit before (`docs/bernese_maxpar_limit.md`).
+
+Also from [TAK23]: stations and satellites are excluded automatically when their
+teqc quality figures miss a limit, and reference stations are reselected when
+they drift 1 cm horizontally or 2 cm vertically from ITRF2014. On gps3 the same
+kinds of checks stop or warn, and a person decides. F5 applies no higher-order
+ionosphere correction in its reference step, which leaves §0's equatorial
+argument as it was.
+
+### 11.2 Real time: RAPiD and REGARD against VADASE
+
+| | RAPiD [OHT12] | `vadase-rt-monitor` [REPO] |
+|---|---|---|
+| Quantity | horizontal **displacement** of a baseline | horizontal **velocity** at one station |
+| Test | 60 s average against 600 s average | each 1 Hz reading against a limit |
+| Limit | per baseline, 4 times the standard deviation of its quiet-time signal | 15 mm/s at every configured station |
+| Stations needed | several at once | one |
+
+[FIG13]'s fixed `D > 0.1 m` (§4.1) is the limit on GSI's 2013 slide; the 2012
+paper sets it per baseline. Its smallest detected step was about 40-50 mm.
+
+**This project's own captures already show why both differences matter**
+(`vadase_detection_validation.md`, `vadase_threshold_evidence.md`):
+
+- **One station alarming alone can be wrong.** TUA2 crossed 15 mm/s 35 times in
+  an hour with no earthquake. Those readings overlap real earthquake readings in
+  size, so no single-station limit separates them.
+- **One limit for all stations misses recorded motion.** In the 2026-06-08
+  Sarangani earthquake (Mw 7.8), six of ten stations never reached 15 mm/s,
+  though each peaked at 7.5 or more times its own quiet-time scatter.
+- **A per-station limit is not enough by itself.** MAGU had 11 quiet-time samples
+  above 5 standard deviations in 37 minutes. A limit that low is only usable if
+  other stations must agree.
+
+RAPiD's factor of 4 can't be copied across: it applies to averaged displacement,
+and VADASE tests single velocity readings.
+
+REGARD's own record makes the same point at scale [OHN26]: 99% of its triggers
+since 2016 had no detectable deformation. In 2025 it replaced its best-fit fault
+inversion with a Bayesian one, and false fault models fell from 2.091% to 0.001%
+of 3,731 triggers.
+
+**A single stream is a single point of failure.** REGARD's real-time PPP failed
+in the 2025 Aomori-Oki M7.5 because the one orbit and clock stream it relied on
+had stopped [OHN26].
+
+[TAK26] (nationwide real-time PPP with fixed ambiguities) is a research study on
+simulated real time, not an operating system. Nothing here depends on it yet.
+
+On when to start: [OHN24] lists the decision of when to begin monitoring a slow
+event as an open problem. GSI has not published an automatic trigger for that
+to copy.
+
+### 11.3 What this changes
+
+Three tickets in `ticket_backlog.md`: **GEO-007** (gradient comparison),
+**GEO-008** (multi-station VADASE rule) and **GEO-009** (no single correction
+stream). The engineering is in `bernese_workflow_geonet_actions.md` §2.4 and §3.
