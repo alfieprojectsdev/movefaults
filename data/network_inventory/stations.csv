@@ -91,7 +91,7 @@ PALA,"MDRRM Operations Center, Palanas, Masbate",continuous,,,,,,,,,PHIVOLCS,,,,
 PALM,"Palompon Municipal Hall, Palompon, Leyte",continuous,,,,,,,,,PHIVOLCS,,,,,,2014 (?),phivolcs_inventory
 PALO,"PHIVOLCS Seismic Station, Palo, Leyte",continuous,,,,,,,,,PHIVOLCS,,,,,,2018 (?),phivolcs_inventory
 PAND,"Pandan Municipal Hall, Pandan, Antique",continuous,,,,,,,,,PHIVOLCS,,,,,,"May 30 - June 3, 2022",phivolcs_inventory
-PEMB,"Pembo Barangay Hall & Community Complex, Pembo, Makati City, Metro Manila",continuous,,,,,,,,,PHIVOLCS,,,,,,"August 31, 2016",phivolcs_inventory
+PEMB,"Pembo Barangay Hall & Community Complex, Pembo, Makati City, Metro Manila",continuous,,,,Taguig City,Metro Manila,National Capital Region (NCR),,,PHIVOLCS,,,,,,"August 31, 2016",phivolcs_inventory
 PIBU,"Pintong Bukawe Barangay Hall, San Mateo, Rizal",continuous,,,,,,,,,PHIVOLCS,,,,,,2015 (?),phivolcs_inventory
 PKLY,"Kalayaan, Palawan",continuous,,11.05260556,114.2856083,,Palawan,MIMAROPA Region,,,NAMRIA,,,,,,,namria_pagenet_list
 PLAR,"Pilar Municipal Hall, Pilar, Sorsogon",continuous,,,,,,,,,PHIVOLCS,,,,,,"July 11-17, 2023",phivolcs_inventory
