@@ -78,12 +78,12 @@ it('a station is never shown under a reference it was not fitted against', async
   await page()
   fireEvent.change(screen.getByLabelText('Station'), { target: { value: 'SYN1' } })
   await settle()
-  expect(screen.getByRole('heading', { name: /SYN1 · velocity/ })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: /SYN1 Beta, Example Province · velocity/ })).toBeTruthy()
   // Make the shown station the reference: its old panel must go, not linger.
   fireEvent.change(screen.getByLabelText('Reference station'), { target: { value: 'SYN1' } })
-  expect(screen.queryByRole('heading', { name: /SYN1 · velocity/ })).toBeNull()
+  expect(screen.queryByRole('heading', { name: /SYN1 Beta, Example Province · velocity/ })).toBeNull()
   await settle()
-  expect(screen.queryByRole('heading', { name: /SYN1 · velocity/ })).toBeNull()
+  expect(screen.queryByRole('heading', { name: /SYN1 Beta, Example Province · velocity/ })).toBeNull()
 })
 
 it('after a reference change, the old fit is not shown while the new one fails', async () => {
@@ -188,7 +188,7 @@ it('a far-away reference is warned about above the plot, once, and the distance 
   fireEvent.change(screen.getByLabelText(/Station/), { target: { value: 'SYN1' } })
   await settle()
   expect(screen.getAllByText(new RegExp(warning))).toHaveLength(1)
-  expect(screen.getByText(/REF0, 19\.4° from SYN1/)).toBeTruthy()
+  expect(screen.getByText(/, 19\.4° from SYN1/).textContent).toMatch(/^REF0 Reference Town, Example, 19/)
 })
 
 it('a near reference shows its distance and no warning', async () => {
@@ -196,7 +196,7 @@ it('a near reference shows its distance and no warning', async () => {
   await page()
   fireEvent.change(screen.getByLabelText(/Station/), { target: { value: 'SYN1' } })
   await settle()
-  expect(screen.getByText(/REF0, \d+\.\d° from SYN1/)).toBeTruthy()
+  expect(screen.getByText(/, \d+\.\d° from SYN1/).textContent).toMatch(/^REF0 Reference Town, Example, \d/)
   expect(screen.queryByText(/rotates the station's motion/)).toBeNull()
 })
 
@@ -531,7 +531,7 @@ describe('the station map', () => {
     const sum = responses[BASE] as { all_stations: string[]; reference_warn_deg: number; distances: Record<string, number> }
     expect(leaflet().markers).toHaveLength(sum.all_stations.length)
     expect(mark(/^REF0, reference$/).permanent).toBe(true)
-    expect(mark(/^SYN1, \d+\.\d° from REF0$/)).toBeTruthy()
+    expect(mark(/^SYN1, Beta, Example Province, \d+\.\d° from REF0$/)).toBeTruthy()
     const { opts } = leaflet().circles[0]
     expect(opts.radius).toBe(sum.reference_warn_deg * 111_195)
     expect(leaflet().fits.length).toBe(1)
@@ -546,7 +546,7 @@ describe('the station map', () => {
     await act(async () => { mark(/^SYN1/).handlers.click() })
     await settle()
     expect(urls.some((u) => u.split('?')[0] === `${BASE}/SYN1`)).toBe(true)
-    expect((screen.getByRole('heading', { name: /SYN1 · east/ }))).toBeTruthy()
+    expect((screen.getByRole('heading', { name: /SYN1 .*· east/ }))).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Reference' }))
     await act(async () => { mark(/^SYN1/).handlers.click() })
@@ -593,7 +593,7 @@ describe('the station map', () => {
     const sum = responses[BASE] as object
     serve({ [BASE]: { ...sum, distances: { SYN1: 19.4 } } })
     await page()
-    expect(mark(/^SYN1, 19\.4°/).opts.fillColor).not.toBe(mark(/^REF0/).opts.fillColor)
+    expect(mark(/^SYN1, .*19\.4°/).opts.fillColor).not.toBe(mark(/^REF0/).opts.fillColor)
   })
 })
 

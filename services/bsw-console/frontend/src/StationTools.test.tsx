@@ -66,7 +66,7 @@ it('shows what using a final CRD as a priori would change, largest first', async
   await page()
   const block = screen.getByRole('heading', { name: /Use a final CRD as a priori/ }).parentElement!
   const rows = within(block).getAllByRole('row').map((r) => r.textContent)
-  expect(rows[1]).toBe('BLN2 BLN22997.03750.7539.24801.0')
+  expect(rows[1]).toBe('BLN2 BLN2 place not recorded2997.03750.7539.24801.0')
   expect(rows[2]).toMatch(/would be added/)
   expect(within(block).getByText(/change of frame/)).toBeTruthy()
 })

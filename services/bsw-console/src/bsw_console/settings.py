@@ -16,6 +16,8 @@ from pathlib import Path
 from bernese_workflow.team_rinex import ARCHIVE_DEFAULT
 
 _EXPORT = re.compile(r'^\s*export\s+([A-Z_][A-Z0-9_]*)="?([^"#]*?)"?\s*(?:#.*)?$')
+# The repository's network inventory, which says where each station is.
+INVENTORY = Path(__file__).resolve().parents[4] / "data" / "network_inventory"
 _REF = re.compile(r"\$\{(\w+)\}|\$(\w+)")
 
 
@@ -149,6 +151,8 @@ class Settings:
     analysis_state: Path | None = None
     # gps3's copy of the file server, which accepted days are compared with.
     archive: Path = ARCHIVE_DEFAULT
+    # stations.csv and other_sites.csv: the place beside each station code.
+    inventory_dir: Path = INVENTORY
 
     @property
     def env(self) -> dict[str, str]:

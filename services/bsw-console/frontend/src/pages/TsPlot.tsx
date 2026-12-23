@@ -3,6 +3,7 @@ import uPlot from 'uplot'
 import 'uplot/dist/uPlot.min.css'
 import { COMPONENTS, decisionMarks, lineAt, panRange, panelData, sessionDate, axisDigits, yearRange, yearsIn, zoomRange } from '../tsPlot'
 import type { TsDecidedFit, TsDecision, TsSegment, TsSeries } from '../types'
+import { Place } from '../places'
 
 export type PlotPoint = { x: number; y: number }
 
@@ -267,7 +268,7 @@ export default function TsPlot({ series, segments, offsets, station, decisions, 
 
   return (
     <section aria-labelledby="ts-plot" className="panel pad stack">
-      <h2 id="ts-plot">{station} · east, north, up</h2>
+      <h2 id="ts-plot">{station}<Place code={station} /> · east, north, up</h2>
       <p className="muted" style={{ fontSize: 13 }}>
         Ctrl + mouse wheel (or pinch) zooms time around the cursor; Shift + wheel pans; drag to select a span; double-click shows everything. Dots are in the fit, orange marks were flagged by the outlier rule, hollow marks are not in the fit, the line is the fitted velocity per segment, and dashed vertical lines are the catalogue's offsets. Click an epoch to record a decision on it: rings mark decided epochs, and a dashed line is the fit without the confirmed outliers (not published).
       </p>

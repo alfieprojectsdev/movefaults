@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { pad3, post, useApi } from '../lib'
 import { href } from '../route'
 import type { Conversion, ConversionDay } from '../types'
+import { Place } from '../places'
 import { Failed, Loading, TextViewer, When } from './common'
 import { Blocked, outcomeText, settingsBody, settingsProblem, SettingsFields, usePoll, type Settings } from './Convert'
 import { answerText } from './Reservations'
@@ -190,7 +191,7 @@ export default function ConvertJob({ job }: { job: string }) {
       <div className="titlebar">
         <div>
           <span className="crumb"><a href={href.convert()}>Convert</a> / {c.station}</span>
-          <h1>{c.station}: {outcomeText(c)}</h1>
+          <h1>{c.station}<Place code={c.station} />: {outcomeText(c)}</h1>
           <span className="muted">
             Sent by {c.by}, <When ts={c.submitted} />
             {c.raw_files.length > 0 && ` · ${c.raw_files.length} raw file(s)`}

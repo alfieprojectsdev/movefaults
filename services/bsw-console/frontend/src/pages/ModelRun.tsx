@@ -1,6 +1,7 @@
 import { useApi } from '../lib'
 import { href } from '../route'
 import type { ModelFit, ModelInterval, ModelName, ModelResult, ModelRunDetail } from '../types'
+import { Place } from '../places'
 import { Failed, Loading, TextViewer, When } from './common'
 import { usePoll } from './Convert'
 import { Coverage, FieldNotes, InterimBanner, Literature, stateText, Withheld } from './Model'
@@ -87,7 +88,7 @@ function Stations({ r }: { r: ModelResult }) {
           <tbody>
             {r.stations.map((s) => (
               <tr key={s.station}>
-                <th scope="row" className="mono">{s.station}</th>
+                <th scope="row" className="mono">{s.station}<Place code={s.station} /></th>
                 <td className="num">{n1(s.x_km)}</td>
                 <td className="num nowrap">{n1(s.v)} ± {n1(s.sigma)}</td>
                 {fitted && <><td className="num">{n1(s.residual?.locked)}</td><td className="num">{n1(s.residual?.creep)}</td></>}

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { post, useApi } from '../lib'
+import { usePlaceText } from '../places'
 import { href } from '../route'
 import type { FaultDefaults, FaultSegment, LitValue, ModelCoverage, ModelList, ModelPreview, ModelSettings, ModelSummary, TsSummary } from '../types'
 import { Failed, Loading, When } from './common'
@@ -141,6 +142,7 @@ function SegmentNotes({ s, d }: { s: FaultSegment; d: FaultDefaults }) {
 }
 
 export function RunForm({ list, onSent }: { list: ModelList; onSent: () => void }) {
+  const placeText = usePlaceText()
   const [f, setF] = useState<Form>(EMPTY)
   const [look, setLook] = useState<ModelPreview | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -202,7 +204,7 @@ export function RunForm({ list, onSent }: { list: ModelList; onSent: () => void 
             Relative to station
             <select value={f.reference} disabled={!summary} onChange={(e) => set({ reference: e.target.value })}>
               <option value="">{ts.loading ? 'Reading…' : 'Choose…'}</option>
-              {(summary?.all_stations ?? []).map((c) => <option key={c}>{c}</option>)}
+              {(summary?.all_stations ?? []).map((c) => <option key={c} value={c}>{placeText(c)}</option>)}
             </select>
           </label>
         </div>

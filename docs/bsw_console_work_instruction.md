@@ -73,6 +73,11 @@ The pages are **Campaigns**, **Convert**, **Inventory**, **Calendar**, **Runs**,
 **Station files**, **Time series** and **Model**. Pick a day on the Calendar and **Open this
 day** for its **Day** page; **Failure** and **Redo** open from there.
 
+**Station codes come with their place**, such as "ABUY Abuyog, Leyte", in lists, tables and
+headings. Rest the mouse on a place to see the site's full name, or on a station on the map to
+see its place. "Place not recorded" means nobody has given one yet: if you know the site, tell
+the maintainer its town and province.
+
 **Inventory** shows, per station and year, how many days have RINEX, how many were
 processed, and which are waiting between the two.
 
@@ -91,8 +96,9 @@ accepting them.
 1. Open **Convert** and choose the station's raw files, as they came from the receiver.
    One station at a time, at most 200 MB, which is about four months of 15-second data.
 2. Give the station code and your initials, and choose the station file (`.STA`) to
-   check the receiver and antenna against. Check the code: every day is written under
-   it, and nothing checks that the files are from that station.
+   check the receiver and antenna against. Check the code against the place that appears
+   beside it: every day is written under that code, and nothing checks that the files are
+   from that station.
 3. Press **Send and convert**, and keep the page open until it says the files are stored
    on gps3: closing it before then stops the sending, and nothing is kept. After that you
    can close it. A few days convert in seconds; a few months take minutes.

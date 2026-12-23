@@ -460,3 +460,6 @@ export type ModelRunDetail = ModelSummary & {
   label: string; settings: ModelSettings; defaults: FaultSegment | null; default_label: string; read: Record<string, string>
   result: ModelResult | null; files: string[]; log: string[]
 }
+
+/** /api/station-places: where each station is, in words. */
+export type StationPlaces = { places: Record<string, { place: string; site: string }>; problem: string | null }

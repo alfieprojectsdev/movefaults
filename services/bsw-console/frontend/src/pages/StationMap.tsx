@@ -4,6 +4,7 @@ import 'leaflet/dist/leaflet.css'
 import { coreStations, METRES_PER_DEGREE, type LatLon } from '../stationMap'
 import { arrowHead, azimuth, compass, ELLIPSE_95, ellipse, scaleBar, speed, tip, verticalClear, verticalRadius, withheld, type XY } from '../vectors'
 import type { TsFieldStation } from '../types'
+import { usePlaceText } from '../places'
 
 type Mode = 'station' | 'reference'
 const VECTOR_PANE = 'velocities'
@@ -35,6 +36,7 @@ export default function StationMap({ positions, distances, reference, station, w
   const vectors = useRef<L.LayerGroup | null>(null)
   const [mode, setMode] = useState<Mode>(reference ? 'station' : 'reference')
   // Handlers change every render; the markers read the current ones through here.
+  const placeText = usePlaceText()
   const click = useRef<(code: string) => void>(() => {})
   click.current = (code) => {
     if (mode === 'reference') { onReference(code); setMode('station') }
@@ -117,7 +119,10 @@ export default function StationMap({ positions, distances, reference, station, w
         fillColor: isRef ? ink : held ? faint : beyond ? far : accent,
         fillOpacity: held && !isOn ? 0.1 : 0.95,
       })
-      let label = isRef ? `${code}, reference` : d === undefined ? code : `${code}, ${d.toFixed(1)}° from ${reference}`
+      // Two labels stay open, and a place in them would cover the stations near by: the
+      // dropdowns below the map name those two.
+      const name = isRef || isOn ? code : placeText(code, ', ')
+      let label = isRef ? `${name}, reference` : d === undefined ? name : `${name}, ${d.toFixed(1)}° from ${reference}`
       if (entry && held) label += ` · no velocity: ${held}`
       else if (entry) {
         const v = entry.velocity.velocity_mm_yr
@@ -130,7 +135,7 @@ export default function StationMap({ positions, distances, reference, station, w
       mark.on('click', () => click.current(code))
       mark.addTo(group)
     }
-  }, [positions, distances, reference, station, warnDeg, fieldStations, fieldLayer])
+  }, [positions, distances, reference, station, warnDeg, fieldStations, fieldLayer, placeText])
 
   // The velocities themselves. Lengths are pixels at the current zoom: each shape is
   // laid out around the station's screen position and turned back into coordinates.

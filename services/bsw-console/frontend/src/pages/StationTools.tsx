@@ -1,6 +1,7 @@
 import { useRef, useState, type RefObject } from 'react'
 import { post, useApi } from '../lib'
 import type { AprioriPreview, BlqCheck, OnsalaRequest } from '../types'
+import { Place } from '../places'
 import { Failed, Loading } from './common'
 
 /** Copy to the clipboard, or select the text when the browser refuses or has
@@ -78,7 +79,7 @@ export function OceanLoading({ campaign, year }: { campaign: string; year: numbe
                   {check.stations.map((s, i) => (
                     // A station can come twice in a reply; the index keeps the keys apart.
                     <tr key={`${s.station}-${i}`}>
-                      <td className="mono">{s.station}</td><td>{s.status}</td>
+                      <td className="mono">{s.station}<Place code={s.station} /></td><td>{s.status}</td>
                       <td>{{ ok: 'line 3', early: 'early: merge_blq.py moves it', missing: 'missing', late: 'too late' }[s.key_line]}</td>
                       <td>{s.problems.join('; ') || '—'}</td>
                     </tr>
@@ -125,7 +126,7 @@ export function AprioriPreviewPanel({ campaign, year }: { campaign: string; year
             <tbody>
               {rows.map((r) => (
                 <tr key={r.station}>
-                  <td className="mono">{r.station}</td>
+                  <td className="mono">{r.station}<Place code={r.station} /></td>
                   {r.neu_mm ? <>{r.neu_mm.map((v, i) => <td key={i} className="mono num">{mm(v)}</td>)}<td className="mono num"><strong>{mm(r.horizontal_mm!)}</strong></td></>
                     : <td colSpan={4} className="muted">not in the a priori file: would be added</td>}
                 </tr>

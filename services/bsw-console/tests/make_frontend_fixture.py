@@ -43,6 +43,7 @@ URLS = [
     "/api/campaigns/LUZON/time-series",
     "/api/campaigns/LUZON/time-series/SYN1",
     "/api/campaigns/LUZON/velocity-field",
+    "/api/station-places",
     "/api/equipment-report",
     "/api/stations/ALBU/equipment",
 ]

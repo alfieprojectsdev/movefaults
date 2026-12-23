@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { pad3, size, useApi } from '../lib'
 import { href } from '../route'
 import type { ConversionList, ConversionSummary, ServerDay } from '../types'
+import { Place } from '../places'
 import { Failed, Loading, When } from './common'
 import { answerText } from './Reservations'
 
@@ -68,7 +69,8 @@ export function SettingsFields({ f, set, staFiles }: { f: Settings; set: (f: Set
   return (
     <>
       <div className="row" style={{ alignItems: 'flex-start' }}>
-        <label>Station code <input value={f.station} maxLength={4} size={6} placeholder="BATU" onChange={(e) => set({ ...f, station: e.target.value })} /></label>
+        <label>Station code <input value={f.station} maxLength={4} size={6} placeholder="BATU" onChange={(e) => set({ ...f, station: e.target.value })} />
+          {/^[A-Z0-9]{4}$/i.test(f.station.trim()) && <Place code={f.station.trim().toUpperCase()} />}</label>
         <label>Your initials <input value={f.operator} maxLength={20} size={8} onChange={(e) => set({ ...f, operator: e.target.value })} /></label>
         <label>
           Check equipment against
@@ -167,7 +169,7 @@ function Jobs({ jobs }: { jobs: ConversionSummary[] }) {
         <tbody>
           {jobs.map((j) => (
             <tr key={j.id}>
-              <td><a className="mono" href={href.conversion(j.id)}>{j.station}</a></td>
+              <td><a className="mono" href={href.conversion(j.id)}>{j.station}</a><Place code={j.station} /></td>
               <td className="nowrap"><When ts={j.submitted} /></td>
               <td>{j.by}</td>
               <td title={j.detail}>{j.waiting ? <strong>{outcomeText(j)}</strong> : outcomeText(j)}</td>
