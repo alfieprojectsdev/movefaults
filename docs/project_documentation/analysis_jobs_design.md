@@ -1,13 +1,13 @@
 # Analysis jobs: running non-Bernese work from the console
 
-**Status, 2026-12-22: build steps 1 to 3 are built** (`analysis_queue.py`,
-`analysis_worker.py`, `team_rinex.py`), with `convert`, `convert-accept` and
-`convert-reject`. The service is installed by
+**Status, 2026-12-23: all four build steps are built** (`analysis_queue.py`,
+`analysis_worker.py`, `team_rinex.py`), with `convert`, `convert-accept`,
+`convert-reject` and `model`. The service is installed by
 `scripts/sudo/install_analysis_worker_gps3.sh`. The console's part is
-`bsw_console/conversions.py` and its Convert page. The modelling kinds and the
-Model page are not built. It is the piece that both the console's
+`bsw_console/conversions.py` and its Convert page, and `bsw_console/modelling.py` and its Model
+page. It is the piece that both the console's
 Convert page (`rinex_conversion_design.md`) and the modelling pages
-(`docs/SETTLED.md` section 3, 2026-11-13) wait on.
+(`docs/SETTLED.md` section 3, 2026-11-13) stand on.
 
 **Where the build differs from the design below:**
 - **`convert-reject` was added.** Without it a day nobody wants would wait for a
@@ -34,6 +34,14 @@ Convert page (`rinex_conversion_design.md`) and the modelling pages
   (`pending_returns`).
 - **Each written day is compared with the team's copy** (`jobs/<id>/team.json`),
   so the person accepting sees whether the team's is shorter, longer or the same.
+
+- **One kind, `model`, not `model-profile`, `model-grid` and `model-bootstrap`.** The
+  profile, the fit and 1000 resamples take a few seconds together, so there is nothing to
+  gain from three requests. The console writes the velocities it showed into
+  `tables/`, and the worker copies that table into the job's folder, so a result can
+  always be traced to its velocities. Time limit: 10 minutes.
+- **The preview is not a job.** Which stations are on a profile, and what they could
+  resolve, is answered by the console at once.
 
 **Staging accepted days** (2026-12-22): give `stage_year_obs.py` both folders,
 `--rinex2 $D/RINEX2/<year> --rinex2 <the file-server copy's folder>`. For a
@@ -167,8 +175,8 @@ automatically.
    made-up raw file and a fake `rinex-convert`.
 3. **Console API and Jobs page,** then the **Convert page.** reese-move can
    build both pages against a mock API, once the API in this note is agreed.
-4. **The modelling kinds and the Model page.** The fit and its defaults are
-   built; the worker's kinds and the page are next.
+4. **The modelling kind and the Model page.** Built 2026-12-23. Not in it yet: a creep
+   term, a second strand, campaign-only velocities, MCMC.
 
 Before step 2, `rinex-convert` needs the fixes found by the 2026-12-08
 comparison with the team's RINEX:

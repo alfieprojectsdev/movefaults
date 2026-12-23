@@ -10,7 +10,9 @@ for the 2-D dislocation profile models (screw dislocation or Okada, strike-slip,
 plus block motion) of the Philippine Fault. They come from a literature review
 done on 2026-11-13. The person running a model can always change them.
 
-**The depth ranges below are plausible values, not search limits.** The interim
+**The depth ranges below are plausible values, not search limits,** except where the
+stations can't resolve a depth. There the console holds the default depth instead of
+fitting one, and shows the rate at both ends of the range. Where a depth is fitted, the
 search covers 1 to 40 km for every segment, so it always holds 10 to 35 km. Where the
 literature says a segment creeps, compare with the creep model instead of narrowing
 the search.
@@ -113,6 +115,9 @@ exclude it or model the step.
 
 ### Northern Leyte (about 11.0–11.5°N; PHIVOLCS profile azimuth 55°)
 
+Sharma et al. 2026 [F] find the northern segment creeping at 31 to 39 mm/yr, with
+15 to 17 km of locking on some profiles.
+
 **This segment mostly creeps, so a fault locked to some depth is the wrong model
 here.** InSAR shows creep to the surface at about the full rate along about
 100 km, 33 ± 11 mm/yr (Fukushima et al. 2019 [F]). The exception is a locked
@@ -139,9 +144,11 @@ the grid (`dislocation_model_results.md`).
 
 ### Southern Leyte (south of the 11°N step; PHIVOLCS profile azimuth 73°)
 
-**This is the least-studied part of the fault south of Luzon.** No onshore
-strike, creep rate, locking depth or far-field rate has been published for the
-far south. The central segment (about 10.6–11.0°N) has InSAR creep.
+**This is the least-studied part of the fault south of Luzon.** No onshore strike,
+locking depth or far-field rate has been published for the far south. Sharma et al.
+2026 [F] give it a creep rate of about 38 mm/yr. The central segment (about
+10.6–11.0°N) creeps at only 8 to 23 mm/yr and holds a deficit down to about 7 km, on
+two strands about 5 km apart, which a one-fault model can't separate (same source).
 
 | Parameter | Default | Range | Sources | Confidence |
 |---|---|---|---|---|
@@ -149,7 +156,7 @@ far south. The central segment (about 10.6–11.0°N) has InSAR creep.
 | Trace offset x0 | 0 | ±3 km, widen to ±5 km if it hits the edge | Off-trace faulting [F] | Medium–Low |
 | Dip | 90°, fixed | 70–90° | Northern analogues only | Low |
 | Locking depth D | 10 km if locked; about 0 if creeping | 0–20 km, test to 25 | Wright 2013 global prior [F] | Low |
-| Creep rate | Central segment: 15–30 mm/yr. Far south: 0, left free | 0 to s | Fukushima [F]; Tsutsumi & Perez [A]; Hung, abstract: no creep step [A]; Sharma 2026 [S] | Low |
+| Creep rate | Central segment: 15–30 mm/yr. Far south: 0, left free | 0 to s | Fukushima [F]; Tsutsumi & Perez [A]; Hung, abstract: no creep step [A]; Sharma 2026 about 38 in the south, 8–23 in the centre [F] | Low |
 | Block rate s | 30 mm/yr | 15–45 mm/yr | Leyte 33–37 to the north, Surigao 21–27.5 to the south (Rangin [F]; Aurelio 2000 [F]) | Low |
 | Avoid | Steps on 2013-10-15 (Bohol Mw 7.1), 2017-02-10 (Surigao Mw 6.5) and 2017-07-06 (Ormoc) for nearby stations | | Tobita 2015 [F] | Medium |
 
@@ -189,6 +196,20 @@ Bacolcol's GPS figure of 23 mm/yr conflicts with 33–35. Whether it is a creep
 rate or a far-field rate, and whether its uncertainty is ±2 or ±11, isn't clear
 from the secondary citations.
 
+### Northern Luzon (about 16–17°N)
+
+**Locked, with the motion shared between splays.** One fault stands for all of them in a
+one-fault model.
+
+| Parameter | Default | Range | Sources | Confidence |
+|---|---|---|---|---|
+| Strike | None compiled: measure it from the trace | | | |
+| Trace offset x0 | 0 | ±5 km (inference) | | Low |
+| Dip | 90°, fixed | | | |
+| Locking depth D | 15 km | 6–17 km; test to 30 | Yu 2013 [F]; seismogenic layer to 30 km, Tang 2023 [F] | Medium |
+| Block rate s | 24 mm/yr | 20–25 mm/yr | Yu 2013, transect at 16–17°N [F]; Hsu 2016 gives 8–19 on one splay [F] | Medium |
+| Avoid | 2022-07 onwards at sites near Abra: a step and its decay | | Tang 2023 [F] | Medium |
+
 ### Central Luzon (Digdig; the 1990 Mw 7.7 rupture)
 
 **Locked to about 20 km, with no shallow creep.** The slip rate is disputed by a
@@ -216,13 +237,13 @@ about 37 mm/yr was an artefact of the 1990 earthquake.
 
 ### Guinayangan (Bondoc Peninsula / Ragay Gulf, southern Luzon)
 
-**Locked.** No segment-specific defaults were compiled. Regional rates are about
+**Locked.** No review of this segment has been done, and no strike was compiled. The
+defaults are s 35 mm/yr (25–45) and D 28 km (20–56), the depth from Yu et al.'s southern
+transect, where it is poorly bounded [F]. Regional rates are about
 35 mm/yr (Rangin et al. 1999 [F]) and 40 (33–52) mm/yr on Yu et al.'s southern
 transect, where dip was 70° (52–90) [F]. Masbate's description calls Guinayangan
 the locked segment north of the Masbate transition (Besana & Ando 2005 [F]).
-PHIVOLCS has four runs on record (`dislocation_model_results.md`). Until a review
-covers it, use Central Luzon's form (locked, dip 90°, D 15–20 km) with
-s 35 mm/yr (25–45).
+PHIVOLCS has four runs on record (`dislocation_model_results.md`).
 
 ### Mindanao
 
@@ -265,8 +286,10 @@ they cite contains it; it is not used here.
 
 ## Still open
 
-- The full texts of Sharma et al. 2026 and Okur et al. 2025, which bear directly
-  on Leyte creep by segment and by decade.
+- The full text of Okur et al. 2025, which bears on Leyte creep by decade.
+- Where a profile should cross each fault. No source gives a point, so the person
+  running a model enters one. Northern Luzon and Guinayangan also have no direction.
+- A creep term and a second strand in the fit. Masbate and central Leyte need them.
 - Bacolcol et al. (2012), cited for several segments in PHIVOLCS' compilation,
   hasn't been located.
 - Afterslip decay times for 2017 Ormoc, 2020 Masbate and 2023 Hinatuan are
@@ -300,9 +323,10 @@ they cite contains it; it is not used here.
 | Perez & Tsutsumi 2017, Tectonophysics 699 | [10.1016/j.tecto.2017.02.001](https://doi.org/10.1016/j.tecto.2017.02.001) | [A] |
 | Rangin et al. 1999, GJI 139 | [10.1046/j.1365-246x.1999.00969.x](https://doi.org/10.1046/j.1365-246x.1999.00969.x) | [F] |
 | Savage & Burford 1973, JGR 78 | [10.1029/JB078i005p00832](https://doi.org/10.1029/JB078i005p00832) | [M] |
-| Sharma et al. 2026, Remote Sens. Environ. | [10.1016/j.rse.2026.115273](https://doi.org/10.1016/j.rse.2026.115273) | [S] |
+| Sharma et al. 2026, Remote Sens. Environ. | [10.1016/j.rse.2026.115273](https://doi.org/10.1016/j.rse.2026.115273) | [F] |
 | Smith-Konter, Sandwell & Shearer 2011, JGR 116 | [10.1029/2010JB008117](https://doi.org/10.1029/2010JB008117) | [F] |
 | Sta. Rita, Valkaniotis & Lagmay 2024, NHESS 24 | [10.5194/nhess-24-1135-2024](https://doi.org/10.5194/nhess-24-1135-2024) | [F] |
+| Tang et al. 2023, GRL 50 | [10.1029/2023GL103659](https://doi.org/10.1029/2023GL103659) | [F] |
 | Tobita et al. 2015, JDR 10 | [10.20965/jdr.2015.p0067](https://doi.org/10.20965/jdr.2015.p0067) | [F] |
 | Tsutsumi & Perez 2024, Geosci. Lett. 11 | [10.1186/s40562-024-00367-1](https://doi.org/10.1186/s40562-024-00367-1) | [A] |
 | Velasco et al. 1996, JGR 101 | [10.1029/96JB02290](https://doi.org/10.1029/96JB02290) | [A] |

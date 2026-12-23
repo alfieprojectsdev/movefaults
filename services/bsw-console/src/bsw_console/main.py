@@ -32,6 +32,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import (
     FileResponse,
     JSONResponse,
@@ -47,6 +48,7 @@ from . import (
     conversions,
     equipment,
     inventory,
+    modelling,
     outliers,
     reservations,
     station_tools,
@@ -387,10 +389,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # worker. Its writes pass the same gate as the run buttons.
     server_list = conversions.ServerList()
 
-    def signed_in(request: Request) -> str:
+    def signed_in(request: Request, what: str = "conversions") -> str:
         user = who(request)
         if not user:  # these lists name people, as the board does
-            raise HTTPException(403, "Sign in to see conversions.")
+            raise HTTPException(403, f"Sign in to see {what}.")
         return user
 
     @app.get("/api/conversions")
@@ -448,6 +450,34 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             media_type="application/zip",
             headers={"Content-Disposition": f'attachment; filename="{code}_{state}.zip"'},
         )
+
+    # The Model page (modelling.py): interim profile fits, through the same worker.
+    @app.get("/api/models")
+    def model_list(request: Request) -> dict:
+        return modelling.listing(s, signed_in(request, "model runs"))
+
+    @app.post("/api/models/preview")
+    async def model_preview(request: Request) -> dict:
+        # Reads the velocity field and queues nothing; a POST because it takes the form.
+        signed_in(request, "model runs")
+        body = await _json_body(request)
+        return await run_in_threadpool(modelling.look, s, body)
+
+    @app.post("/api/models")
+    async def model_run(request: Request) -> JSONResponse:
+        user = who(request)
+        modelling.gate(s, user)
+        body = await _json_body(request)
+        return JSONResponse(await run_in_threadpool(modelling.submit, s, user, body), 202)
+
+    @app.get("/api/models/{job}")
+    def model_result(request: Request, job: str) -> dict:
+        return modelling.detail(s, signed_in(request, "model runs"), job)
+
+    @app.get("/api/models/{job}/files/{name}")
+    def model_file(request: Request, job: str, name: str) -> Response:
+        signed_in(request, "model runs")
+        return _download(*modelling.file(s, job, name))
 
     @app.get("/api/worker")
     def worker(request: Request) -> dict:

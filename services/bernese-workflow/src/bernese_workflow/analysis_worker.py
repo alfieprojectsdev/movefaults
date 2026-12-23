@@ -17,6 +17,11 @@ STATE DIRECTORY (default ~/.local/state/bernese-workflow/analysis)
       out/conversions.jsonl   rinex-convert's record of every day
       convert.log             what rinex-convert printed
       decisions.jsonl         each day accepted or rejected, by whom and when
+  tables/<table id>.csv       velocities a model request names, written by the console
+  jobs/<model request id>/    that fit's output:
+      velocities.csv  settings.json   what was fitted, and with which choices
+      result.json  picks.csv          pogf-modeling interseismic's files
+      model.log               what it printed
   worker.lock  status.json
 
 RAW FILES ARE NEVER DELETED
@@ -66,7 +71,7 @@ from typing import IO
 
 from . import analysis_queue as aq
 from . import raw_uploads, team_rinex
-from .analysis_queue import ACCEPT, CONVERT, REJECT, InvalidRequest, analysis_queue
+from .analysis_queue import ACCEPT, CONVERT, MODEL, REJECT, InvalidRequest, analysis_queue
 from .run_queue import Queue, now_utc, read_json, write_json_atomic
 
 logger = logging.getLogger(__name__)
@@ -74,6 +79,7 @@ logger = logging.getLogger(__name__)
 POLL_DEFAULT_S = 2.0
 HEARTBEAT_S = 60.0
 CONVERT_TIMEOUT_S = 30 * 60.0
+MODEL_TIMEOUT_S = 10 * 60.0  # a fit with 1000 resamples takes a few seconds
 WRITTEN = ("ok", "corrected")
 CONVERTED = "converted"  # the outcome of a job whose days can be accepted
 
@@ -216,6 +222,8 @@ class Worker:
         converter: list[str] | None = None,
         crx2rnx: str | None = None,
         convert_timeout_s: float = CONVERT_TIMEOUT_S,
+        modeler: list[str] | None = None,
+        model_timeout_s: float = MODEL_TIMEOUT_S,
         poll_s: float = POLL_DEFAULT_S,
         clock: Callable[[], dt.datetime] = now_utc,
     ) -> None:
@@ -236,6 +244,10 @@ class Worker:
         self.converter = converter or [str(Path(sys.executable).parent / "rinex-convert")]
         self.crx2rnx = crx2rnx or default_crx2rnx()
         self.convert_timeout_s = convert_timeout_s
+        self.modeler = modeler or [
+            str(Path(sys.executable).parent / "pogf-modeling"), "interseismic",
+        ]  # fmt: skip
+        self.model_timeout_s = model_timeout_s
         self.poll_s = poll_s
         self.clock = clock
         self._fh: IO[str] | None = None
@@ -306,10 +318,11 @@ class Worker:
             except (InvalidRequest, ValueError, AttributeError, TypeError) as exc:
                 self.queue.reject(path, f"left in active/ and not a valid request: {exc}")
                 continue
-            if req["kind"] == CONVERT:
+            if req["kind"] in (CONVERT, MODEL):
+                what = "conversion" if req["kind"] == CONVERT else "fit"
                 self.queue.finish(
                     path, req, "interrupted",
-                    "the worker stopped during this conversion; nothing outside its own "
+                    f"the worker stopped during this {what}; nothing outside its own "
                     "folder was changed. Submit it again",
                 )  # fmt: skip
             else:
@@ -363,6 +376,7 @@ class Worker:
                 CONVERT: self._convert,
                 ACCEPT: self._accept,
                 REJECT: self._reject,
+                MODEL: self._model,
             }[req["kind"]](req)
         except JobError as exc:
             outcome, detail = "refused", str(exc)
@@ -371,6 +385,54 @@ class Worker:
             outcome, detail = "failed", f"{type(exc).__name__}: {exc}"
         self.queue.finish(active, req, outcome, detail, **fields)
         logger.info("%s: %s %s", req["id"], outcome, detail)
+
+    def _run_child(self, cmd: list[str], job: Path, log: str, limit_s: float) -> tuple[int, bool]:
+        """(exit code, whether it was stopped for taking too long); its output goes to ``log``."""
+        timed_out = False
+        with (job / log).open("wb") as out:
+            self._child = subprocess.Popen(
+                cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                cwd=job, start_new_session=True,
+                # One core: numpy would otherwise take them all, beside a year run.
+                env={**os.environ, "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"},
+            )  # fmt: skip
+            if self._exit_reason:  # a signal that arrived before the child existed
+                self._kill_child()
+            try:
+                rc = self._child.wait(timeout=limit_s)
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                self._kill_child()
+                rc = self._child.wait()
+            finally:
+                self._child = None
+        return rc, timed_out
+
+    # --- model -----------------------------------------------------------------------------
+
+    def _model(self, req: dict) -> tuple[str, str, dict]:
+        table = aq.tables_dir(self.root) / f"{req['table']}.csv"
+        if table.is_symlink() or not table.is_file():
+            raise JobError(f"velocity table {req['table']} is not there")
+        job = self.jobs / req["id"]
+        job.mkdir()
+        shutil.copyfile(table, job / "velocities.csv")
+        write_json_atomic(job / "settings.json", req["settings"])
+        cmd = [*self.modeler, "velocities.csv", "--settings", "settings.json", "--out", "."]
+        rc, timed_out = self._run_child(cmd, job, "model.log", self.model_timeout_s)
+        if self._exit_reason and rc < 0:
+            return "interrupted", f"{self._exit_reason} during the fit; submit it again", {}
+        if timed_out:
+            return "failed", f"stopped after {self.model_timeout_s / 60:g} minutes", {}
+        text = (job / "model.log").read_text(errors="replace").strip()
+        tail = text.splitlines()[-1] if text else f"pogf-modeling exited {rc}"
+        if rc != 0:
+            return "failed", tail.removeprefix("Error: "), {}
+        try:
+            state = read_json(job / "result.json")["state"]
+        except (OSError, ValueError, KeyError) as exc:
+            return "failed", f"pogf-modeling left no readable result: {exc}", {}
+        return state, tail, {}
 
     # --- convert ---------------------------------------------------------------------------
 
@@ -414,22 +476,7 @@ class Worker:
             if req.get("antenna_from_sta"):
                 cmd.append("--antenna-from-sta")
         job.mkdir()
-        timed_out = False
-        with (job / "convert.log").open("wb") as log:
-            self._child = subprocess.Popen(
-                cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                cwd=job, start_new_session=True,
-            )  # fmt: skip
-            if self._exit_reason:  # a signal that arrived before the child existed
-                self._kill_child()
-            try:
-                rc = self._child.wait(timeout=self.convert_timeout_s)
-            except subprocess.TimeoutExpired:
-                timed_out = True
-                self._kill_child()
-                rc = self._child.wait()
-            finally:
-                self._child = None
+        rc, timed_out = self._run_child(cmd, job, "convert.log", self.convert_timeout_s)
         shutil.rmtree(job / "work", ignore_errors=True)
         days = {d: r["status"] for d, r in sorted(job_days(job).items())}
         fields = {"days": days, "raw_files": raw_names}
@@ -632,6 +679,8 @@ def describe(req: dict) -> str:
     who = req.get("submitted_by")
     if req.get("kind") == CONVERT:
         return f"convert {req['station']} upload {req['upload_id']} by {who}"
+    if req.get("kind") == MODEL:
+        return f"model {req['segment']} from {req['campaign']} by {who}"
     return f"{req.get('kind')} {len(req.get('dates', []))} day(s) of {req.get('job')} by {who}"
 
 
@@ -706,7 +755,7 @@ def _list(q: Queue, n: int) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
-        description="Run queued non-Bernese jobs (raw-to-RINEX conversion), or queue one."
+        description="Run queued non-Bernese jobs (raw-to-RINEX conversion, profile fits), or queue a conversion."
     )
     ap.add_argument(
         "--state-dir", type=Path, default=None,
