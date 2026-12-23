@@ -129,9 +129,12 @@ need sudo, and each records what it did in the log you send it to.
 2. `setup_bsw_console_login_gps3.sh`: Caddy, HTTPS and one login per person. Takes
    `--lan <address>/<prefix>`, so gps3's address stays out of this public repository.
 3. `deploy_bsw_console_gps3.sh`: moves `~/repos/mf_run` to `origin/main` and serves the
-   console from it. The buttons go on only when the worker, Caddy and `--operators`
-   are all in place; otherwise the log says which is missing. The operator list is
-   an argument too.
+   console from it. `--operators` names who may reserve gps3 and `--maintainer` who
+   may change anyone's reservation; both are written whether the buttons are on or
+   off, and a later deploy without them keeps the current ones. The buttons go on
+   only with `--actions on` and when the worker, Caddy and the operators are all in
+   place; otherwise the log says which is missing. Every deploy without
+   `--actions on` leaves them off, and the Convert page with them.
 
 To update a running console, run only step 3. On a new machine, run step 1, then
 step 3 to write the console's unit, then step 2, then step 3 again.
