@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useApi } from '../lib'
 import type { EquipmentField, EquipmentReport, StationEquipment } from '../types'
+import { usePlaceText } from '../places'
 import { Failed, Loading, When } from './common'
 
 /** Read-only: one station's part of the bernese-check-equipment report.
@@ -8,6 +9,7 @@ import { Failed, Loading, When } from './common'
 export default function EquipmentPanel({ stations }: { stations: string[] }) {
   const about = useApi<EquipmentReport>('/api/equipment-report')
   const [station, setStation] = useState('')
+  const placeText = usePlaceText()
   const one = useApi<StationEquipment>(station ? `/api/stations/${station}/equipment` : null)
 
   return (
@@ -30,7 +32,7 @@ export default function EquipmentPanel({ stations }: { stations: string[] }) {
             Station
             <select value={station} onChange={(e) => setStation(e.target.value)}>
               <option value="">Choose a station…</option>
-              {stations.map((s) => <option key={s} value={s}>{s}</option>)}
+              {stations.map((s) => <option key={s} value={s}>{placeText(s)}</option>)}
             </select>
           </label>
           {one.error && <Failed error={one.error} />}

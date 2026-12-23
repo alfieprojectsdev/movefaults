@@ -17,6 +17,7 @@ import StationFiles from './pages/StationFiles'
 import Inventory from './pages/Inventory'
 import TimeSeries from './pages/TimeSeries'
 import { BackToTop } from './pages/common'
+import { PlacesProvider } from './places'
 
 const thisYear = new Date().getFullYear()
 
@@ -121,7 +122,7 @@ export default function App() {
           {session.data?.user ?? 'Not signed in'}
         </span>
       </header>
-      <main>{page}</main>
+      <main><PlacesProvider>{page}</PlacesProvider></main>
       <BackToTop />
     </>
   )

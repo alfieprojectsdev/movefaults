@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { TsField, TsFieldStation } from '../types'
 import { azimuth, compass, ELLIPSE_95, sortStations, speed, stepScale, withheld, type SortKey } from '../vectors'
+import { Place } from '../places'
 
 type Field = Extract<TsField, { available: true }>
 export type Layer = 'horizontal' | 'vertical'
@@ -66,7 +67,7 @@ export default function VelocityField({ field, campaign, query, station, warnDeg
   const press = (key: SortKey) => setSort((s) => ({ key, descending: s.key === key ? !s.descending : key !== 'station' }))
   return (
     <section aria-labelledby="vf" className="stack">
-      <h2 id="vf">Velocity field · relative to {field.reference}</h2>
+      <h2 id="vf">Velocity field · relative to {field.reference}<Place code={field.reference} /></h2>
       <p style={{ fontSize: 13, maxWidth: '90ch' }}>
         Each station's velocity <strong>relative to {field.reference}</strong>, from its final segment. These are not ITRF velocities: choose another reference and every arrow changes. Epochs {field.t_first.toFixed(4)} to {field.t_last.toFixed(4)}. Outlier mode: <strong>{field.outlier_rule.mode}</strong>. Uncertainties are the <strong>{field.sigma}</strong>, which understates the real uncertainty of a velocity; ellipses are 95% ({ELLIPSE_95}σ).
       </p>
@@ -108,7 +109,7 @@ export default function VelocityField({ field, campaign, query, station, warnDeg
               const strike = withheld(s) ? { textDecoration: 'line-through' } : undefined
               return (
                 <tr key={s.station} aria-current={s.station === station ? 'true' : undefined}>
-                  <th scope="row"><button type="button" className="linkish mono" onClick={() => onStation(s.station)}>{s.station}</button></th>
+                  <th scope="row"><button type="button" className="linkish mono" onClick={() => onStation(s.station)}>{s.station}</button><Place code={s.station} /></th>
                   {(['e', 'n', 'u'] as const).map((c) => <td key={c} className="mono num nowrap" style={strike}>{mm(v[c])} ± {mm(sg[c])}</td>)}
                   <td className="mono num nowrap" style={strike}>{speed(s).toFixed(1)} {compass(azimuth(v.e, v.n))}</td>
                   <td className="mono num">{s.velocity.span_yr.toFixed(2)}</td>

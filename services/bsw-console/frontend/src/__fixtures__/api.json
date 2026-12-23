@@ -5744,5 +5744,22 @@
     "accepted_at": 1797929064.327755
    }
   ]
+ },
+ "/api/station-places": {
+  "places": {
+   "ALBU": {
+    "place": "Alpha, Example Province",
+    "site": "Alpha Town Hall, Alpha, Example Province"
+   },
+   "REF0": {
+    "place": "Reference Town, Example",
+    "site": ""
+   },
+   "SYN1": {
+    "place": "Beta, Example Province",
+    "site": "Beta Town Hall, Beta, Example Province"
+   }
+  },
+  "problem": null
  }
 }

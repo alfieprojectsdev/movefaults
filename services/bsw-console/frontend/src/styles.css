@@ -45,6 +45,9 @@ h2 { margin:0; font-size:16px; font-weight:600; }
 p { margin:0; }
 .muted { color:var(--muted); }
 .faint { color:var(--faint); }
+.place { font-family:system-ui,"Segoe UI",sans-serif; font-size:12px; font-weight:400; color:var(--muted); }
+h1 .place, h2 .place { font-size:.7em; }
+.place.none { font-style:italic; }
 
 /* header */
 .hdr { display:flex; flex-wrap:wrap; align-items:center; gap:10px 20px; padding:10px 24px; background:var(--hdr); color:var(--hdr-ink); }

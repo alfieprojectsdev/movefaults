@@ -1,4 +1,5 @@
 import { type PointerEvent, useState } from 'react'
+import { usePlaceText } from '../places'
 import type { ModelMisfit, ModelResult, ModelStation } from '../types'
 
 const W = 760
@@ -60,6 +61,7 @@ export const Line = ({ dashed, colour }: { dashed?: boolean; colour: string }) =
 /** Velocity along the fault against distance from it: every station used, and the fitted models. */
 export function ProfileChart({ stations, curve }: { stations: ModelStation[]; curve?: Extract<ModelResult, { state: 'fitted' }>['curve'] }) {
   const [at, setAt] = useState<number | null>(null)
+  const placeText = usePlaceText()
   if (!stations.length) return null
   const xs = stations.map((s) => s.x_km)
   const lows = [...stations.map((s) => s.v - s.sigma), ...(curve ? [...curve.locked, ...curve.creep] : [])]
@@ -96,7 +98,7 @@ export function ProfileChart({ stations, curve }: { stations: ModelStation[]; cu
         ))}
       </svg></div>
       <p className="mono" style={{ fontSize: 12, minHeight: '1.4em' }}>
-        {s ? `${s.station} · ${s.x_km.toFixed(1)} km · ${s.v.toFixed(1)} ± ${s.sigma.toFixed(1)} mm/yr` : ''}
+        {s ? `${placeText(s.station)} · ${s.x_km.toFixed(1)} km · ${s.v.toFixed(1)} ± ${s.sigma.toFixed(1)} mm/yr` : ''}
       </p>
     </div>
   )

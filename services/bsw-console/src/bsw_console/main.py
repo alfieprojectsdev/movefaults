@@ -50,6 +50,7 @@ from . import (
     inventory,
     modelling,
     outliers,
+    places,
     reservations,
     station_tools,
     stations,
@@ -283,6 +284,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/campaigns/{name}/years/{year}/station-files")
     def station_files(name: str, year: int) -> dict:
         return stations.coverage(s, campaign(name), year)
+
+    @app.get("/api/station-places")
+    def station_places() -> dict:
+        return places.places(s)
 
     # Read-only: what bernese-check-equipment reported. The browser names a
     # four-character code; the report file is the server's setting, never a path

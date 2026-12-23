@@ -205,7 +205,22 @@ def build(tmp_path: Path) -> Settings:
         ts_reference="REF0",
         ts_offsets=ts_offsets,
         equipment_report=equipment_report(tmp_path / "equipment"),
+        inventory_dir=station_places(tmp_path / "network_inventory"),
     )
+
+
+def station_places(root: Path) -> Path:
+    """Made-up places for the synthetic stations. BILI has none in either file."""
+    root.mkdir()
+    (root / "stations.csv").write_text(
+        "station_code,name,municipality,province\n"
+        'ALBU,"Alpha Town Hall, Alpha, Example Province",Alpha,Example Province\n'
+        'SYN1,"Beta Town Hall, Beta, Example Province",,\n'
+    )
+    (root / "other_sites.csv").write_text(
+        'station_code,place,source\nREF0,"Reference Town, Example",made up\n'
+    )
+    return root
 
 
 EXPORTED_AT = "2026-11-05T17:41:00+00:00"

@@ -101,6 +101,14 @@ run them as the same user, and keep it on a local filesystem, since the
 worker-alive check matches `worker.lock` in `/proc/locks` by device and inode. `GET /api/worker`
 says whether a worker is alive and why the buttons are off.
 
+## Places beside station codes
+
+`GET /api/station-places` reads `stations.csv` and `other_sites.csv` in `data/network_inventory/` on each
+request, and every page takes the place from there (`frontend/src/places.tsx`). To add a place for a station
+the inventory does not hold, add a row to `other_sites.csv` with who or what it came from. It is shown after
+the next deploy and a reload; no code changes. A code in neither file is shown as "place not recorded". It is
+never worked out from coordinates.
+
 ## Safety
 
 - The browser never sends a path. A request names a campaign, a year and a

@@ -89,7 +89,7 @@ describe('time series reference', () => {
     await at('#/c/LUZON/2021/time-series')
     const pick = screen.getByLabelText('Reference station') as HTMLSelectElement
     expect(pick.value).toBe('REF0')
-    expect(screen.getByRole('option', { name: 'REF0 (default)' })).toBeTruthy()
+    expect(screen.getByRole('option', { name: 'REF0 · Reference Town, Example (default)' })).toBeTruthy()
     await act(async () => {
       pick.value = 'SYN1'
       pick.dispatchEvent(new Event('change', { bubbles: true }))

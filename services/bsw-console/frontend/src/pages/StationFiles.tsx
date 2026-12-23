@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useApi } from '../lib'
 import type { StationFiles as SF } from '../types'
+import { Place } from '../places'
 import { Failed, Loading } from './common'
 import EquipmentPanel from './EquipmentPanel'
 import { AprioriPreviewPanel, OceanLoading } from './StationTools'
@@ -39,7 +40,7 @@ export default function StationFiles({ campaign, year }: { campaign: string; yea
           <tbody>
             {rows.map((r) => (
               <tr key={r.station}>
-                <td className="mono">{r.station}</td>
+                <td className="mono">{r.station}<Place code={r.station} /></td>
                 {data.columns.map((c) => (
                   <td key={c} className="mono" style={!r.cells[c] ? { color: 'var(--warn-strong)', fontWeight: 700 } : undefined}>
                     {r.cells[c] === 0 ? '—' : r.cells[c] === 1 ? '✓' : r.cells[c]}

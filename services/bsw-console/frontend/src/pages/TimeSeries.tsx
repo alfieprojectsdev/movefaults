@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useApi } from '../lib'
 import type { Enu, Session, TsField, TsStation, TsSummary } from '../types'
 import { defaultScale, speed, withheld } from '../vectors'
+import { Place, usePlaceText } from '../places'
 import VelocityField, { FieldControls, type Layer } from './VelocityField'
 import { Failed, Loading } from './common'
 import TsPlot, { type PlotPoint } from './TsPlot'
@@ -19,6 +20,7 @@ export default function TimeSeries({ campaign }: { campaign: string }) {
   const q = reference ? `?reference=${reference}` : ''
   const sum = useApi<TsSummary>(`${base}${q}`)
   const [station, setStation] = useState('')
+  const placeText = usePlaceText()
   const one = useApi<TsStation>(station && station !== reference ? `${base}/${station}${q}` : null)
   const candidates = sum.data && sum.data.configured ? sum.data.all_stations ?? [] : []
   const chosen = sum.data && sum.data.configured ? sum.data.reference : null
@@ -87,7 +89,7 @@ export default function TimeSeries({ campaign }: { campaign: string }) {
           Reference station
           <select aria-label="Reference station" value={shown} onChange={(e) => pickReference(e.target.value)}>
             {!shown && <option value="">Choose a reference…</option>}
-            {candidates.map((s) => <option key={s} value={s}>{s}{sum.data && sum.data.configured && s === sum.data.default_reference ? ' (default)' : ''}</option>)}
+            {candidates.map((s) => <option key={s} value={s}>{placeText(s)}{sum.data && sum.data.configured && s === sum.data.default_reference ? ' (default)' : ''}</option>)}
           </select>
           <span className="muted">Every series is relative to it; changing it re-fits every station.</span>
         </label>
@@ -107,7 +109,7 @@ export default function TimeSeries({ campaign }: { campaign: string }) {
             Station
             <select value={station} onChange={(e) => pickStation(e.target.value)}>
               <option value="">Choose a station…</option>
-              {sum.data.stations.map((s) => <option key={s} value={s}>{s}</option>)}
+              {sum.data.stations.map((s) => <option key={s} value={s}>{placeText(s)}</option>)}
             </select>
           </label>
           {one.error && <Failed error={one.error} />}
@@ -156,7 +158,7 @@ function Station({ data, base, reload }: { data: Extract<TsStation, { available:
       </TsPlot>
       {notice && <div className={`banner ${notice.warn ? 'warn' : 'info'}`} role="status">{notice.text}</div>}
       <section aria-labelledby="ts-vel" className="panel pad stack">
-        <h2 id="ts-vel">{data.station} · velocity (final segment)</h2>
+        <h2 id="ts-vel">{data.station}<Place code={data.station} /> · velocity (final segment)</h2>
         <table className="t">
           <thead><tr><th scope="col"></th><th scope="col" className="num">East</th><th scope="col" className="num">North</th><th scope="col" className="num">Up</th></tr></thead>
           <tbody>
@@ -171,7 +173,7 @@ function Station({ data, base, reload }: { data: Extract<TsStation, { available:
           {!v.covers_latest_epoch && <strong> · the newest epochs sit in an interval too short to fit: this is the rate before the latest event</strong>}
         </p>
         <dl className="kv">
-          <dt>Reference</dt><dd>{data.reference}, {data.reference_distance_deg.toFixed(1)}° from {data.station}</dd>
+          <dt>Reference</dt><dd>{data.reference}{data.reference && <Place code={data.reference} />}, {data.reference_distance_deg.toFixed(1)}° from {data.station}</dd>
           <dt>Outlier mode</dt><dd><strong>{data.outlier_rule.mode}</strong> ({data.outlier_rule.method}, factor {data.outlier_rule.factor}, {data.outlier_rule.scope.replace('_', ' ')}, on {data.outlier_rule.on.replace('_', ' ')}){data.outlier_rule.mode === 'record' && <span className="muted"> · flagged epochs are reported and kept in the fit</span>}</dd>
           <dt>Outliers flagged</dt><dd>{flagged} of {data.series.t.length} epochs</dd>
           <dt>Offsets catalog</dt><dd>{data.offsets_catalog ? <><span className="mono">{data.offsets_catalog.path}</span><br /><span className="mono" style={{ fontSize: 12 }}>sha256 {data.offsets_catalog.sha256}</span></> : 'none'}</dd>

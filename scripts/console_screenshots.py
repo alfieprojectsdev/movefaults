@@ -230,6 +230,14 @@ def made_up_field(*_args) -> tuple[str, str]:
     return "made_up.csv", "\n".join(rows) + "\n"
 
 
+def made_up_places(folder: Path) -> None:
+    """A place for each made-up station, but NEW1, which shows a code with none on file."""
+    codes = [*OTHERS, "BILI", "IGS1", "IGS2", "IGS3", *(f"MD{i:02d}" for i in range(1, 14))]
+    with (folder / "other_sites.csv").open("a") as f:
+        for i, code in enumerate(codes):
+            f.write(f'{code},"Example Town {i + 1}, Example Province",made up\n')
+
+
 def clear_scratch() -> None:
     """Remove SCRATCH. The console write-protects the raw files it stores, here only
     this script's made-up ones, so their folders are opened first."""
@@ -249,6 +257,7 @@ def settings() -> Settings:
     more_days(s.savedisk)
     plan_inputs(s)
     s = conversion_settings(s, SCRATCH)
+    made_up_places(s.inventory_dir)
     return dataclasses.replace(
         s,
         ts_offsets=offsets,
@@ -478,7 +487,7 @@ def model_shots(page: Page, url: str, out: Path, s: Settings, held):
     open_route(page, url, "#/model")
     page.get_by_label("Fault segment").select_option("other")
     page.get_by_label("Velocities from").select_option("LUZON")
-    page.locator('select:has(option:text-is("REF0"))').select_option("REF0")
+    page.locator('select:has(option[value="REF0"])').select_option("REF0")
     for label, value in (
         ("Crosses the fault at longitude", f"{FAULT_LON:g}"),
         ("and latitude", "0"),

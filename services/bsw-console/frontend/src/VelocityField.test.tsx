@@ -247,7 +247,7 @@ it('a heading sorts the table: fastest first, then slowest first', async () => {
   await page()
   await showField()
   const table = within(screen.getByRole('region', { name: /Velocity field/ })).getByRole('table')
-  const order = () => within(table).getAllByRole('rowheader').map((th) => th.textContent)
+  const order = () => within(table).getAllByRole('rowheader').map((th) => within(th).getByRole('button').textContent)
   expect(order()).toEqual(['AAAA', 'BBBB', 'FARR', 'SHRT', 'STAL'])
   fireEvent.click(within(table).getByRole('button', { name: /^Horizontal/ }))
   expect(order()[0]).toBe('SHRT')

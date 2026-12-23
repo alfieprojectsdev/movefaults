@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { pad3, useApi } from '../lib'
 import { href } from '../route'
 import type { Inventory as Inv } from '../types'
+import { Place } from '../places'
 import { Failed, Loading } from './common'
 
 /** One step of the chain: what has arrived there, and what waits before it. */
@@ -61,7 +62,7 @@ export default function Inventory({ campaign, year }: { campaign: string; year: 
           <tbody>
             {rows.map((r) => (
               <tr key={r.station}>
-                <td className="mono">{r.station}</td>
+                <td className="mono">{r.station}<Place code={r.station} /></td>
                 <td>{r.in_sta == null ? <span className="faint">not known</span> : r.in_sta ? 'yes' : r.processed_days ? 'no' : <strong style={{ color: 'var(--warn-strong)' }}>no: never processed</strong>}</td>
                 <td className="num">{r.rinex_days}</td>
                 <td className="num">{r.processed_days}</td>
