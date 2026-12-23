@@ -6,6 +6,9 @@ co-authored SATREPS papers surfaced with it.
 **Companion:** `bernese_orchestrator_r740_readiness.md` (tasks A–L),
 `bernese_orchestrator_r740_gaps` [MEM].
 
+**Updated 2026-12-23** after five more papers were read in full (brief §11): new
+§2.4, two real-time items in §3, and a correction to §1.1.
+
 This is the engineering half of the research. Every item below is tied to a
 specific file or panel, and marked with whether it needs the R740.
 
@@ -69,6 +72,12 @@ run does not record which fiducials defined it.
 the provenance record: the filename, its content hash, and the station list it
 contained. Fail loudly if it cannot be resolved rather than letting BPE fall
 back silently.
+
+> **Correction, 2026-12-23: written, but not in use.** `fiducial_set.py` (GEO-001,
+> PR #112) resolves the file and records its hash and stations, and is tested. No
+> run calls it: nothing in `services/` or `scripts/` outside its own tests imports
+> it. Runs still don't record their datum. What is left is small: call it when a
+> run starts and write the result to the ledger.
 
 > Bonus, already known: that path contains a Windows separator
 > (`PHIVOLCS\STA\`), the same class `panel_sanitizer.py` exists to fix. Worth
@@ -140,7 +149,8 @@ the ambiguity panels do not follow.
 **Change:** decide deliberately, then make the panels agree — and once decided,
 template it (§1.3) so it cannot drift again.
 
-**Do NOT shorten the troposphere interval.** F5 reports that shortening drove
+**Do NOT shorten the troposphere interval** (*the zenith delay; F5 turned out to be
+hourly too. Gradients are a separate question, §2.4*). F5 reports that shortening drove
 its accuracy gain, but POGF's final solve is **already hourly**, shorter than
 the 3-hourly interval GSI used on PHIVOLCS' own Mindanao data [TOB15]. The
 research says POGF is already on the right side of that finding. An earlier
@@ -298,6 +308,27 @@ network" is exactly what Q3/R3 fills.
 (the HELMCHK gate) — both are earthquake-response capabilities and they share
 the "flag it for a human" plumbing.
 
+### 2.4 Compare 3-hour gradients with 24-hour ones (GEO-007)
+
+F5's GEONET step estimates troposphere gradients every 3 hours. gps3's final step
+does so every 24 (`NUMGRD` in the live `R2S_FIN/GPSEST.INP`, and `GRD_RDT` in
+`R2S_FIN/ADDNEQ2.INP`). It is the one troposphere setting where the two differ
+(brief §11.1).
+
+**Do:** run the same days both ways and compare day-to-day scatter with
+`scripts/coord_repeatability.py`. `scripts/run_gmf_comparison.sh` is the pattern:
+a variant panel set and process file, and a separate result folder.
+
+- **Change both files.** ADDNEQ2 has its own gradient spacing, and at 24 hours it
+  could combine the 3-hour values away. Then the test would show no difference for
+  the wrong reason. Check the number of gradient parameters in the output.
+- **Watch the parameter limit** (`docs/bernese_maxpar_limit.md`): eight times as
+  many gradient parameters per station.
+- **Use at least a month, and a wet season one.** That is when gradients should
+  matter most here.
+- Keep 24 hours unless the scatter clearly improves. A change of setting part way
+  through a series needs the whole series reprocessed.
+
 ---
 
 ## 3. Not `bernese-workflow` — but downstream of it
@@ -307,13 +338,41 @@ the "flag it for a human" plumbing.
 the processing chain — closer to `pogf-geodetic-suite/timeseries` than to this
 service. Scope separately once the routine pipeline is stable.
 
+**VADASE: require several stations to agree (GEO-008).** `vadase-rt-monitor` alarms
+when one station's horizontal velocity passes 15 mm/s, the same limit everywhere.
+RAPiD, the method behind GSI's REGARD, needs several stations at once and sets each
+limit from that station's own quiet-time noise. The evidence from our own captures
+is in the brief, §11.2.
+
+- **Test it on files first.** The ten-station Sarangani capture and the TUA2 capture
+  are enough to see whether a rule keeps the first and rejects the second. No live
+  change is needed for that.
+- **Allow for travel time.** The four Sarangani detections spread over 71 seconds
+  across 196 km, so "at once" has to mean a window that fits the distance.
+- **Don't replace the single-station alarm yet.** Only four stations are configured
+  (PBIS, BOST, BTU2, PAPI), and PAPI is at the other end of the country. With so few,
+  a real event near one station could be held back. Mark an alarm as "one station" or
+  "confirmed by others" until more are connected.
+- **Quiet-time limits need verified quiet time per station**, which
+  `vadase_threshold_evidence.md` says is still missing.
+
+**Real-time positioning: never depend on one correction stream (GEO-009).** REGARD's
+PPP failed in a 2025 M7.5 because its single orbit and clock stream had stopped. The
+in-house streaming software is not in this repository, so this is a requirement to
+pass on to it, not a code change here:
+
+- take orbits and clocks from at least two independent providers, and switch when
+  one stops;
+- raise an alarm when a stream goes stale, long before an earthquake needs it;
+- record which stream each solution used.
+
 ---
 
 ## 4. Summary
 
 | # | Change | File(s) | R740? |
 |---|---|---|---|
-| 1.1 | Fiducial `.FIX` set into provenance (hash + station list) | `campaign_builder.py`, `orchestrator.py` | No |
+| 1.1 | Fiducial `.FIX` set into provenance (hash + station list) — **module written, no run calls it** | `campaign_builder.py`, `orchestrator.py` | No |
 | 1.2 | Resolve `WET_GMF` / `WET_NIELL` panel inconsistency | `OPT/*/GPSEST.INP` | No |
 | 1.3 | Template troposphere block (`MAPPNG`, `NUMPAR`, `NUMGRD`) | `pcf_context.py` | No |
 | 1.4 | HELMCHK residual → provisional-solution gate | new `helmchk_qc.py` | No |
@@ -321,7 +380,10 @@ service. Scope separately once the routine pipeline is stable.
 | 2.1 | `V_CLUFIN`/`V_CLU` tuning (readiness task K) | `pcf_context.py`, `cpu_config.py` | R740 **available** |
 | 2.2 | Backbone/regional network architecture | design task | R740 available |
 | 2.3 | Rapid tier — **consumer exists, run manually today** | `fetch_igs_products.sh`, PCF variants | R740 available |
+| 2.4 | Compare 3 h with 24 h gradients (GEO-007) | variant `R2S_FIN` panels, PCF variant | R740 available |
+| 3 | VADASE: several stations must agree (GEO-008) | `vadase-rt-monitor`, replay first | No |
+| 3 | No single correction stream (GEO-009) | in-house streaming software, outside this repo | No |
 
-**Explicitly not doing:** shortening the troposphere interval (already shorter
-than the Philippine precedent), and adopting GEONET's single-fixed-station datum
+**Explicitly not doing:** shortening the zenith delay interval (already hourly,
+the same as F5), and adopting GEONET's single-fixed-station datum
 (POGF's multi-station minimum constraint is the stronger design).
