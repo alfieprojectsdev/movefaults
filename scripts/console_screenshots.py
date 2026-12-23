@@ -17,14 +17,17 @@ Two things on screen are real: the Failure page's protocol file is the HELMR1 fa
 captured from LZY250360, a fixture already committed under
 services/bernese-workflow/tests/fixtures/bpe_errors, with gps3's paths in it, and the
 Known errors page lists the entries of config/bernese/bpe_errors.yaml, with made-up
-counts.
+counts. The Convert page's days come from the test suite's stand-in converter, and the
+Model page's velocities from a made-up fault in the sea.
 """
 
 from __future__ import annotations
 
 import argparse
 import dataclasses
+import datetime
 import fcntl
+import json
 import math
 import random
 import shutil
@@ -43,12 +46,15 @@ sys.path[:0] = [
     str(REPO / "services/bernese-workflow/tests"),
 ]
 
+from bernese_workflow import analysis_queue, run_queue  # noqa: E402
+from bernese_workflow import reservations as rv  # noqa: E402
+from bsw_console import timeseries  # noqa: E402
 from bsw_console.main import create_app  # noqa: E402
 from bsw_console.plan import PRODUCTS  # noqa: E402
 from bsw_console.settings import Settings  # noqa: E402
 from station_fixtures import abb_text, atl_text, sta_text  # noqa: E402
 
-from conftest import build  # noqa: E402
+from conftest import build, conversion_settings, run_analysis_worker  # noqa: E402
 
 SCRATCH = Path("/tmp/bsw-console-demo")  # fixed, so the paths on screen do not change
 USER = "demo"
@@ -180,7 +186,10 @@ def plan_inputs(s: Settings) -> None:
     (ref / "LUZON.ATL").write_text(atl_text(list(full.values())))
     (ref / "LUZON.BLQ").write_text(
         "$$ synthetic\n"
-        + "".join(f"  {c}               {c}\n  .01 .02\n" for c in observed)
+        + "".join(
+            f"  {c}               {c}\n$$ FES2004_PP ID\n$$\n$$ {c},  RADI TANG\n  .01 .02\n"
+            for c in observed
+        )
         + "$$ END TABLE\n"
     )
     (ref / "LUZON.CLU").write_text(abb_text(list(full.values())))
@@ -202,16 +211,44 @@ def plan_inputs(s: Settings) -> None:
             (s.datapool / folder / pattern.format(y=YEAR, d=f"{doy:03d}")).write_text("x\n")
 
 
+# A made-up fault running north at 122E on the equator, in the sea, for the Model page:
+# station longitudes, and velocities of a fault slipping 30 mm/yr locked to 15 km, with
+# a fixed scatter. It is entered as "Another fault", so no real fault's name or published
+# values stand beside made-up results.
+FAULT_LON = 122.0
+ACROSS = (-1.1, -0.8, -0.5, -0.3, -0.1, -0.04, 0.03, 0.1, 0.3, 0.5, 0.8, 1.1)
+SCATTER = (0.6, -0.9, 0.4, 1.1, -0.7, 0.3, -1.0, 0.8, -0.4, 0.9, -0.6, 0.2)
+
+
+def made_up_field(*_args) -> tuple[str, str]:
+    """Stands in for the time series' velocity export, which has no fault to cross."""
+    rows = ["# relative to REF0", "station,lon,lat,ve_mm_yr,vn_mm_yr,sig_ve,sig_vn,withheld"]
+    for i, (east, off) in enumerate(zip(ACROSS, SCATTER, strict=True), 1):
+        vn = 30 * math.atan(east * 111.3 / 15) / math.pi + off
+        rows.append(f"MD{i:02d},{FAULT_LON + east:.3f},0,0,{vn:.3f},1,1,")
+    rows.append(f"MD13,{FAULT_LON + 0.2:.3f},0,0,0,1,1,only 0.2 yr")
+    return "made_up.csv", "\n".join(rows) + "\n"
+
+
+def clear_scratch() -> None:
+    """Remove SCRATCH. The console write-protects the raw files it stores, here only
+    this script's made-up ones, so their folders are opened first."""
+    for folder in SCRATCH.glob("analysis/uploads/*"):
+        folder.chmod(0o755)
+    shutil.rmtree(SCRATCH, ignore_errors=True)
+
+
 def settings() -> Settings:
     dist = REPO / "services/bsw-console/frontend/dist"
     if not (dist / "index.html").is_file():
         raise SystemExit(f"no frontend build in {dist}: see this script's header")
-    shutil.rmtree(SCRATCH, ignore_errors=True)
+    clear_scratch()
     SCRATCH.mkdir(parents=True)
     s = build(SCRATCH)
     offsets = time_series(s.savedisk, SCRATCH)
     more_days(s.savedisk)
     plan_inputs(s)
+    s = conversion_settings(s, SCRATCH)
     return dataclasses.replace(
         s,
         ts_offsets=offsets,
@@ -230,6 +267,14 @@ def pretend_worker(s: Settings):
     s.worker_state.mkdir(parents=True, exist_ok=True)
     fh = open(s.worker_state / "worker.lock", "w")  # noqa: SIM115
     fcntl.flock(fh, fcntl.LOCK_EX)
+    return fh
+
+
+def analysis_worker_up(s: Settings):
+    """Hold the analysis worker's lock, as pretend_worker does the run worker's."""
+    root = analysis_queue.analysis_queue(s.analysis_state).ensure().root
+    fh = open(root / "worker.lock", "a+")  # noqa: SIM115
+    fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
     return fh
 
 
@@ -383,13 +428,146 @@ def time_series_shots(page: Page, url: str, out: Path) -> None:
     print(out / "outlier_decision.png", out / "time_series.png")
 
 
+def answered(r) -> dict:
+    if not r.ok:
+        raise SystemExit(f"{r.url}: {r.status} {r.text()}")
+    return r.json()
+
+
+def carry_out(s: Settings, held):
+    """Let the real analysis worker do what is queued, then stand in for it again."""
+    held.close()
+    run_analysis_worker(s)
+    return analysis_worker_up(s)
+
+
+def convert_shots(page: Page, url: str, out: Path, s: Settings, held):
+    """The Convert page with one station decided and one waiting, then the waiting one's
+    days. The worker is the real one; the converter is the test suite's stand-in."""
+    jobs = {}
+    for code in ("SYN2", "SYN1"):
+        raw = {f"{code}{d}.T02": b"made up" for d in ("055", "056", "057")}
+        form = {
+            "station": code,
+            "operator": USER,
+            "sta": "LUZON",
+            "files": [{"name": n, "size": len(b)} for n, b in raw.items()],
+        }
+        body = json.dumps(form).encode() + b"\n" + b"".join(raw.values())
+        r = page.request.post(
+            f"{url}/api/conversions",
+            data=body,
+            headers={"Content-Type": "application/octet-stream"},
+        )
+        jobs[code] = answered(r)["queued"]
+        held = carry_out(s, held)
+    dates = {"dates": ["2021-02-24", "2021-02-25"]}
+    answered(page.request.post(f"{url}/api/conversions/{jobs['SYN2']}/accept", data=dates))
+    held = carry_out(s, held)
+    shoot(page, url, "#/convert", out / "convert.png", "New days (2)")
+    open_route(page, url, f"#/convert/{jobs['SYN1']}")
+    page.get_by_label("All days to decide on").check(timeout=20000)
+    page.wait_for_load_state("networkidle")
+    page.screenshot(path=out / "convert_days.png", full_page=True)
+    print(out / "convert_days.png")
+    return held
+
+
+def model_shots(page: Page, url: str, out: Path, s: Settings, held):
+    """The form after Check the stations, then the fitted run, on the made-up fault."""
+    open_route(page, url, "#/model")
+    page.get_by_label("Fault segment").select_option("other")
+    page.get_by_label("Velocities from").select_option("LUZON")
+    page.locator('select:has(option:text-is("REF0"))').select_option("REF0")
+    for label, value in (
+        ("Crosses the fault at longitude", f"{FAULT_LON:g}"),
+        ("and latitude", "0"),
+        ("Direction, degrees from north", "90"),
+        ("Locking depth, km", "14"),
+        ("Lowest plausible", "7"),
+        ("Highest plausible", "21"),
+        ("Note (optional)", "Example with made-up stations"),
+    ):
+        page.get_by_label(label).fill(value)
+    page.get_by_role("button", name="Check the stations").click()
+    run = page.get_by_role("button", name="Run the fit")
+    run.wait_for(timeout=60000)
+    page.screenshot(path=out / "model.png", full_page=True)
+    run.click()
+    page.wait_for_url("**/#/model/*", timeout=20000)
+    held = carry_out(s, held)
+    page.get_by_role("heading", name="Fitted models").wait_for(timeout=60000)
+    page.wait_for_load_state("networkidle")
+    page.screenshot(path=out / "model_run.png", full_page=True)
+    print(out / "model.png", out / "model_run.png")
+    return held
+
+
+def board_shot(page: Page, url: str, out: Path, s: Settings) -> None:
+    """The run board with a reservation in force and a preflight waiting. Written
+    straight to the scratch folder, so nobody is emailed. Last: they show elsewhere too."""
+    open_route(page, url, f"#/c/LUZON/{YEAR}/plan?from=35&to=40")
+    page.get_by_role("button", name="Queue preflight").click(timeout=20000)
+    said = page.locator("section[aria-labelledby=checks] .banner[role=status]").last
+    said.wait_for(timeout=20000)
+    if "queued as" not in said.inner_text():
+        raise SystemExit(f"the preflight was not queued: {said.inner_text()}")
+    now = run_queue.now_utc()
+    today = rv.today(now)
+    until = today + datetime.timedelta(days=3)
+    form = {"from": f"{today}", "until": f"{until}", "what": "LUZON 2025 full year", "note": ""}
+    rv.Store(run_queue.Queue(s.worker_state).root).save(rv.make("abc", form, now))
+    open_route(page, url, f"#/c/LUZON/{YEAR}/run")
+    panel = page.get_by_role("region", name="Who is using gps3")
+    panel.get_by_text("Waiting (1)").wait_for(timeout=20000)
+    panel.screenshot(path=out / "run_board.png")
+    print(out / "run_board.png")
+
+
+def page_shots(page: Page, url: str, out: Path) -> None:
+    """Every page the Bernese processing and time series sections show."""
+    base = f"#/c/LUZON/{YEAR}"
+    shoot(page, url, "#/", out / "campaigns.png", "Recent activity")
+    shoot(
+        page,
+        url,
+        "#/known-errors",
+        out / "known_errors.png",
+        "The list the run looks failures up in",
+    )
+    shoot(page, url, base, out / "calendar.png", "Fixed", click_day=36)
+    shoot(
+        page,
+        url,
+        f"{base}/plan?from=35&to=40",
+        out / "plan.png",
+        "Checks before the run",
+    )
+    shoot(page, url, f"{base}/run", out / "runs.png", "solved")
+    shoot(page, url, f"{base}/day/35", out / "day.png", "HELMCHK RMS")
+    shoot(page, url, f"{base}/day/36/failure", out / "failure.png", "PID and script")
+    shoot(page, url, f"{base}/stations", out / "station_files.png", "BLQ")
+    equipment_shot(page, url, out)
+    redo_shot(page, url, out)
+    map_shots(page, url, out)
+    field_shot(page, url, out)
+    time_series_shots(page, url, out)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", type=Path, default=REPO / "docs/images/bsw_console")
+    ap.add_argument(
+        "--new-pages",
+        action="store_true",
+        help="only the Convert, Model and run board images, which take a few seconds",
+    )
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     s = settings()
     worker = pretend_worker(s)
+    analysis = analysis_worker_up(s)
+    timeseries.field_export, real_export = made_up_field, timeseries.field_export
     url, server = serve(s)
     try:
         with sync_playwright() as p:
@@ -400,37 +578,18 @@ def main() -> int:
                 extra_http_headers={"X-Remote-User": USER},
             )
             page = context.new_page()
-            base = f"#/c/LUZON/{YEAR}"
-            shoot(page, url, "#/", args.out / "campaigns.png", "Recent activity")
-            shoot(
-                page,
-                url,
-                "#/known-errors",
-                args.out / "known_errors.png",
-                "The list the run looks failures up in",
-            )
-            shoot(page, url, base, args.out / "calendar.png", "Fixed", click_day=36)
-            shoot(
-                page,
-                url,
-                f"{base}/plan?from=35&to=40",
-                args.out / "plan.png",
-                "Checks before the run",
-            )
-            shoot(page, url, f"{base}/run", args.out / "runs.png", "solved")
-            shoot(page, url, f"{base}/day/35", args.out / "day.png", "HELMCHK RMS")
-            shoot(page, url, f"{base}/day/36/failure", args.out / "failure.png", "PID and script")
-            shoot(page, url, f"{base}/stations", args.out / "station_files.png", "BLQ")
-            equipment_shot(page, url, args.out)
-            redo_shot(page, url, args.out)
-            map_shots(page, url, args.out)
-            field_shot(page, url, args.out)
-            time_series_shots(page, url, args.out)
+            if not args.new_pages:
+                page_shots(page, url, args.out)
+            analysis = convert_shots(page, url, args.out, s, analysis)
+            analysis = model_shots(page, url, args.out, s, analysis)
+            board_shot(page, url, args.out, s)
             browser.close()
     finally:
         server.should_exit = True
         worker.close()
-        shutil.rmtree(SCRATCH, ignore_errors=True)
+        analysis.close()
+        timeseries.field_export = real_export
+        clear_scratch()
     return 0
 
 
