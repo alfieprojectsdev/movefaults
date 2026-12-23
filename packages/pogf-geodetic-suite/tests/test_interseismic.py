@@ -49,7 +49,8 @@ def test_the_arctangent_is_the_ported_kernel():
 
 
 def test_exact_data_gives_the_model_back():
-    f = fit(profile_data(2.0 + 0.03 * X + locked(X, 30, 15, 1.5)), "locked", SEARCH)
+    v = 2.0 + 0.03 * X + locked(X, 30, 15, 1.5)
+    f = fit(profile_data(v), "locked", SEARCH, trend_limit=None)
     assert (f.depth, f.x0) == (15.0, 1.5)
     assert [f.rate, f.trend, f.offset] == pytest.approx([30, 0.03, 2.0], abs=1e-6)
     assert f.chi2 == pytest.approx(0, abs=1e-9)
@@ -63,8 +64,8 @@ def test_a_right_lateral_fault_has_a_negative_rate():
 
 
 def test_without_the_trend_regional_strain_is_put_into_the_rate():
-    d = profile_data(locked(X, 30, 15) + 0.03 * X)
-    assert fit(d, "locked", SEARCH, trend=False).rate > 1.2 * 30
+    d = profile_data(locked(X, 30, 15) + 0.02 * X)
+    assert fit(d, "locked", SEARCH, trend=False).rate > 1.15 * 30
     assert fit(d, "locked", SEARCH).rate == pytest.approx(30, abs=1e-6)
 
 
@@ -75,10 +76,32 @@ def test_a_distant_second_fault_overstates_the_rate_without_the_trend(where):
 
 
 @pytest.mark.parametrize("where", [90, -100])
-def test_the_trend_overcorrects_for_a_distant_second_fault(where):
-    """A second fault is not a straight line: the rate comes out too slow. A known limit."""
+def test_the_limit_keeps_the_trend_from_overcorrecting_for_a_distant_second_fault(where):
+    """A second fault is not a straight line: a free trend makes the rate too slow."""
     d = profile_data(locked(X, 30, 20) + locked(X, 10, 15, where))
-    assert fit(d, "locked", SEARCH).rate < 0.95 * 30
+    assert fit(d, "locked", SEARCH, trend_limit=None).rate < 0.95 * 30
+    f = fit(d, "locked", SEARCH)
+    assert 0.97 * 30 < f.rate < 1.15 * 30 < fit(d, "locked", SEARCH, trend=False).rate
+    assert f.trend_at_limit and f.trend == pytest.approx(interseismic.TREND_LIMIT)
+
+
+@pytest.mark.parametrize("model", interseismic.MODELS)
+def test_the_limited_trend_is_the_best_one_allowed(model):
+    """Checked against holding the trend at every allowed value in turn."""
+    rng = np.random.default_rng(4)
+    d = profile_data(locked(X, 30, 15) - 0.4 * X + rng.normal(0, 1, len(X)), err=0.7)
+    one = Search(np.array([0.0]), np.array([15.0]))
+    f = fit(d, model, one)
+    by_hand = [
+        fit(ProfileData(d.sites, d.x_km, d.v_orth - t * d.x_km, d.err), model, one, trend=False)
+        for t in np.linspace(-interseismic.TREND_LIMIT, interseismic.TREND_LIMIT, 41)
+    ]
+    best = min(by_hand, key=lambda b: b.chi2)
+    assert f.trend_at_limit
+    assert f.chi2 == pytest.approx(best.chi2)
+    assert f.offset == pytest.approx(best.offset)
+    if model != "none":
+        assert f.rate == pytest.approx(best.rate)
 
 
 def test_the_trend_does_not_cure_a_nearby_second_fault():
@@ -90,7 +113,15 @@ def test_the_trend_does_not_cure_a_nearby_second_fault():
 def test_the_run_warns_when_the_rate_depends_on_the_trend():
     v = locked(X, 30, 15)
     assert not any("regional trend" in w for w in run(v).warnings)
-    assert any("depends on the regional trend" in w for w in run(v + 0.05 * X).warnings)
+    assert any(
+        "depends on the regional trend" in w for w in run(v + 0.05 * X, trend_limit=None).warnings
+    )
+
+
+def test_a_trend_at_its_limit_is_said():
+    v = locked(X, 30, 15)
+    assert not any("at its limit" in w for w in run(v).warnings)
+    assert any("trend is at its limit" in w for w in run(v + 0.05 * X).warnings)
 
 
 def test_labels_say_interim_and_exploratory():
@@ -249,3 +280,90 @@ def test_every_default_has_a_source_and_a_usable_search():
             if v is not None:
                 assert v.source and v.read in fault_defaults.READ and v.low <= v.default <= v.high
     assert fault_defaults.as_dict()["label"] == "literature, not fitted"
+
+
+# --- what the stations could resolve ------------------------------------------------------
+
+LITERATURE = (15.0, 10.0, 25.0)
+
+
+def gated(v, x=X, **kw):
+    kw.setdefault("n_samples", 50)
+    kw.setdefault("literature_depth", LITERATURE)
+    return interseismic.run_gated(table(v, x), Profile(AZIMUTH, (0.0, 0.0)), SEARCH, **kw)
+
+
+# Far stations only: a rate, but no near ones to place the locking depth.
+FAR = np.array([-115, -95, -75, -45, 45, 75, 95, 115.0])
+
+
+def test_expected_errors_match_a_simulation():
+    """The linearised rate error against refits of simulated velocities, at a fixed trace."""
+    c = interseismic.coverage(profile_data(X * 0))
+    truth = fit(profile_data(locked(X, 20, 20)), "locked", Search([0.0], [20.0]), trend=False)
+    fine = Search(np.array([0.0]), np.arange(1, 60, 0.5))
+    got = interseismic.recovery(profile_data(X * 0), truth, fine, n_samples=2000)
+    for name, sigma in (("rate", c.sigma_rate), ("depth", c.sigma_depth)):
+        half = (got.loc[name, "high"] - got.loc[name, "low"]) / 2
+        assert half / 1.96 == pytest.approx(sigma, rel=0.3)
+
+
+def test_the_tiers():
+    tier = lambda x: interseismic.coverage(profile_data(x * 0, x)).tier  # noqa: E731
+    assert tier(X) == interseismic.RATE_AND_DEPTH
+    assert tier(FAR) == interseismic.RATE_ONLY
+    assert tier(np.array([-60, -50, 40, 45.0])) == interseismic.NEITHER
+    assert tier(np.linspace(5, 100, 20)) == interseismic.NEITHER  # one side only
+
+
+def test_coverage_ignores_the_velocities_and_very_small_errors():
+    a = interseismic.coverage(profile_data(X * 0, err=0.1))
+    assert a == interseismic.coverage(profile_data(locked(X, 30, 15), err=1.0))
+
+
+def test_a_layout_that_resolves_depth_gets_a_free_depth():
+    r = gated(locked(X, 30, 12))
+    assert len(r.settings["depth"]) == 40 and r.depth_ends == []
+    assert r.fits["locked"].depth == 12
+
+
+def test_a_rate_only_layout_holds_the_literature_depth():
+    r = gated(locked(FAR, 30, 15), FAR)
+    assert r.coverage[0].tier == interseismic.RATE_ONLY
+    assert r.settings["depth"] == [15.0] and r.fits["locked"].rate == pytest.approx(30, abs=0.5)
+    assert [f.depth for f in r.depth_ends] == [10.0, 25.0]
+    assert r.depth_ends[0].rate < r.fits["locked"].rate < r.depth_ends[1].rate
+    assert not any("10 to 35 km" in w or "depth is not resolved" in w for w in r.warnings)
+
+
+def test_a_literature_depth_of_zero_is_held_at_1_km():
+    r = gated(locked(FAR, 30, 15), FAR, literature_depth=(0.0, 0.0, 3.0))
+    assert r.settings["depth"] == [1.0] and [f.depth for f in r.depth_ends] == [1.0, 3.0]
+
+
+def test_nothing_is_fitted_where_neither_resolves():
+    x = np.linspace(5, 100, 20)
+    with pytest.raises(interseismic.NotResolvableError, match="one side of the fault") as e:
+        gated(locked(x, 30, 15), x)
+    assert len(e.value.coverage) == 3
+
+
+def test_stations_past_the_profiles_length_are_not_used():
+    r = gated(locked(X, 30, 15), reach_km=100.0)
+    assert np.abs(r.data.x_km).max() <= 100 and len(r.data) == 12
+
+
+def test_the_misfit_curve_bottoms_at_the_fitted_depth():
+    r = gated(locked(X, 30, 15))
+    m = r.misfit
+    assert list(m["depth"]) == list(range(1, 41))
+    assert m.loc[m["chi2"].idxmin(), "depth"] == r.fits["locked"].depth
+    assert {"rate", "x0", "chi2_no_trend", "rate_no_trend"} <= set(m.columns)
+
+
+def test_a_wide_depth_range_is_called_unresolved():
+    noise = np.random.default_rng(3).normal(0, 6, len(X))
+    r = run(locked(X, 15, 20) + noise)
+    low, high = r.bootstrap.intervals().loc["depth", ["low", "high"]]
+    assert high - low > interseismic.DEPTH_WIDE_KM
+    assert any("depth is not resolved" in w for w in r.warnings)

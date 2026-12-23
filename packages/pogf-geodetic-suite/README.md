@@ -20,7 +20,8 @@ MATLAB. Status as of 2026-10-14: about 75%, 18 modules, 260 tests.
 | `timeseries/gmt.py` | GMT `psvelo` files; sites whose final interval is under a year are withheld |
 | `modeling/disloc.py` | Okada 1985 surface dislocation, replacing `disloc.mexw64` |
 | `modeling/dc3d.py`, `modeling/disloc3d.py` | Okada 1992 DC3D and the `disloc3d` calling convention, replacing `disloc3d.mexw64`. No MATLAB binary is left in the modelling chain |
-| `modeling/interseismic.py` | the interim profile fit: grid search, regional trend, bootstrap (pending team review) |
+| `modeling/interseismic.py` | the interim profile fit: what the station layout can resolve, grid search, limited regional trend, bootstrap (pending team review) |
+| `modeling/interseismic_run.py` | the same fit from a velocity table and a settings file to `result.json`. CLI `pogf-modeling interseismic` |
 | `modeling/fault_defaults.py` | literature fault values per segment with their sources, not fitted |
 | `modeling/inversion.py` | the 2-D interseismic grid-search inversion (port of `analysis/03 Yu`) |
 

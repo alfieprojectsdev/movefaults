@@ -72,13 +72,16 @@ def _sentence(text: str) -> str:
 # --- the gate ----------------------------------------------------------------------------
 
 
-def gate_failures(s: Settings, user: str) -> list[tuple[int, str]]:
-    """THE GATE, as (status, message) pairs in order; empty when ``user`` may act."""
+def gate_failures(
+    s: Settings, user: str, doing: str = "converting", job: str = "conversion"
+) -> list[tuple[int, str]]:
+    """THE GATE, as (status, message) pairs in order; empty when ``user`` may act.
+    The Model page passes the same one, with its own words."""
     if not s.actions_enabled:
-        return [(501, "converting from this console is switched off (BSW_CONSOLE_ACTIONS)")]
+        return [(501, f"{doing} from this console is switched off (BSW_CONSOLE_ACTIONS)")]
     out: list[tuple[int, str]] = []
     if not user:
-        out.append((403, "nobody is signed in: every conversion is recorded with who asked"))
+        out.append((403, f"nobody is signed in: every {job} is recorded with who asked"))
     elif user not in s.operators:
         out.append((403, f"{user} is not one of the console's operators"))
     if not flock_held(queue(s).root / "worker.lock"):
@@ -89,8 +92,8 @@ def gate_failures(s: Settings, user: str) -> list[tuple[int, str]]:
     return out
 
 
-def gate(s: Settings, user: str) -> None:
-    for code, msg in gate_failures(s, user):
+def gate(s: Settings, user: str, *words: str) -> None:
+    for code, msg in gate_failures(s, user, *words):
         raise HTTPException(code, _sentence(msg))
 
 
@@ -116,15 +119,15 @@ def _read(path: Path) -> dict | None:
     return r if isinstance(r, dict) else None
 
 
-def _found(s: Settings, job: str) -> tuple[str, dict]:
-    """(queue | active | done, the convert request) or 404."""
+def _found(s: Settings, job: str, kind: str = CONVERT) -> tuple[str, dict]:
+    """(queue | active | done, the request) or 404."""
     if aq.ID.fullmatch(job):
         for _ in range(2):  # it may move on between find and read
             at = queue(s).find(job)
             req = _read(at[1]) if at else None
-            if at and req and req.get("kind") == CONVERT:
+            if at and req and req.get("kind") == kind:
                 return at[0], req
-    raise HTTPException(404, "No such conversion.")
+    raise HTTPException(404, f"No such {'conversion' if kind == CONVERT else 'model run'}.")
 
 
 def _job_dir(s: Settings, job: str) -> Path:

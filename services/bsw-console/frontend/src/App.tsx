@@ -11,6 +11,8 @@ import Redo from './pages/Redo'
 import KnownErrors from './pages/KnownErrors'
 import Convert from './pages/Convert'
 import ConvertJob from './pages/ConvertJob'
+import Model from './pages/Model'
+import ModelRun from './pages/ModelRun'
 import StationFiles from './pages/StationFiles'
 import Inventory from './pages/Inventory'
 import TimeSeries from './pages/TimeSeries'
@@ -72,6 +74,7 @@ export default function App() {
     ['Known errors', href.knownErrors(), ['known-errors']],
     ['Station files', href.stations(campaign, year), ['stations']],
     ['Time series', href.timeSeries(campaign, year), ['time-series']],
+    ['Model', href.model(), ['model', 'model-run']],
   ]
 
   const switchCampaign = (c: string) => {
@@ -91,6 +94,8 @@ export default function App() {
     case 'known-errors': page = <KnownErrors />; break
     case 'convert': page = <Convert />; break
     case 'conversion': page = <ConvertJob key={route.job} job={route.job} />; break
+    case 'model': page = <Model />; break
+    case 'model-run': page = <ModelRun key={route.job} job={route.job} />; break
     case 'stations': page = <StationFiles campaign={route.campaign} year={route.year} />; break
     case 'inventory': page = <Inventory campaign={route.campaign} year={route.year} />; break
     case 'time-series': page = <TimeSeries key={route.campaign} campaign={route.campaign} />; break

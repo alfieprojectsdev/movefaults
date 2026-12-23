@@ -351,9 +351,9 @@ Architecture decisions:
   `crd-to-plots` (#146); offsets catalog sorted and validated on read (#111); DC3D, disloc and
   disloc3d without MATLAB, so no MEX code remains (#153); the 2-D grid-search inversion
   (`modeling/inversion.py`)
-- Interim since 2026-12-23: grid search with a bootstrap and a regional trend
-  (`modeling/interseismic.py`), pending the team's review in January 2027
-- Remaining: the console's Model page; which inversion method to adopt for good
+- Interim since 2026-12-23: grid search with a bootstrap and a limited regional trend
+  (`modeling/interseismic.py`), run from the console's Model page, pending the team's review in January 2027
+- Remaining: a creep term and a second strand in the interim fit; which inversion method to adopt for good
   (`inversion_method_decision.md`); production still runs
   `RUNX_v2.py` and MATLAB
 - *Spec: `docs/project_documentation/gnss_automation_modules/tech_spec_timeseries_suite.md`*

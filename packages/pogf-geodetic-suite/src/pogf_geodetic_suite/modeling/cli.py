@@ -455,3 +455,25 @@ def bootstrap_cmd(velocities: Path, settings_file: Path | None, out: Path, overw
 
 if __name__ == "__main__":
     group()
+
+
+@group.command("interseismic")
+@click.argument("velocities", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--settings", "settings_file", required=True,
+              type=click.Path(exists=True, dir_okay=False, path_type=Path),
+              help="The run's settings, as JSON.")
+@click.option("-o", "--out", required=True, type=click.Path(file_okay=False, path_type=Path),
+              help="Folder for result.json and picks.csv.")
+def interseismic_cmd(velocities: Path, settings_file: Path, out: Path) -> None:
+    """The interim fit the console offers (see modeling/interseismic_run.py).
+
+    Pending the team's review: literature depths, a limited regional trend, and no
+    fit where the stations can't resolve one.
+    """
+    from .interseismic_run import run_files
+
+    try:
+        result = run_files(velocities, settings_file, out)
+    except (OSError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from None
+    click.echo(result["why"] if "why" in result else f"fitted {len(result['stations'])} stations")

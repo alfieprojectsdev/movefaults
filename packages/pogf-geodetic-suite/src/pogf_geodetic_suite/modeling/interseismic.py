@@ -35,8 +35,19 @@ of percent, in either direction. So every run also fits the locked model the oth
 way, and warns when the two rates differ by more than a fifth.
 
 It has a cost. A deeply locked fault is nearly a straight line across a short
-profile, so rate, depth and trend trade off, and the intervals are wider. They are
-wider because the data don't separate those terms.
+profile, so rate, depth and trend trade off. A trend free to take any value leaves
+almost no station layout able to resolve a depth. So the trend is held within
+TREND_LIMIT, the size regional strain plausibly has, and a fit that reaches the limit
+says so. `trend_limit=None` leaves it free.
+
+WHAT IS FITTED DEPENDS ON THE STATIONS
+--------------------------------------
+`run_gated` first asks what this layout could resolve (`coverage`): the expected
+errors of rate and depth for a 20 mm/yr fault locked to 20 km. Rate and depth: both
+are fitted. Rate only: the depth is held at the literature value and the rate is
+fitted. Neither: nothing is fitted. The test doesn't look at the velocities, so it
+can't be passed by leaving out a station that fits badly. It says nothing about a
+fault locked to only a few km.
 
 HOW IT IS SOLVED
 ----------------
@@ -66,8 +77,18 @@ EXPLORATORY = "single-segment, exploratory: fitted without a regional trend"
 SIGMA_FLOOR = 0.5  # mm/yr (fault_model_priors.md, after Lindsey & Fialko 2013)
 # The team's interim choice (2026-12-23): a locking depth search covers at least this.
 DEPTH_MUST_COVER = (10.0, 35.0)
+TREND_LIMIT = 0.02  # mm/yr per km: 2 mm/yr per 100 km, either way
 TREND_RATE_CHANGE = 0.2  # rates differing by more, with and without the trend, are flagged
 MIN_DOF = 2
+# The coverage test: a fault of this rate, locked to these depths. The first decides.
+COVERAGE_RATE = 20.0
+COVERAGE_DEPTHS = (20.0, 15.0, 28.0)
+COVERAGE_REACH = 6.0  # locking depths: stations farther than this add almost nothing
+COVERAGE_SIGMA = 1.0  # mm/yr: formal velocity errors understate the real ones
+RATE_AND_DEPTH, RATE_ONLY, NEITHER = "rate-and-depth", "rate-only", "neither"
+COVERAGE_LIMITS = {"rate": 6.0, "rate_with_depth": 4.0, "depth": 7.0}  # 1-sigma, mm/yr and km
+DEPTH_WIDE_KM = 4 * COVERAGE_LIMITS["depth"]  # a 95% range wider than this resolves no depth
+DEPTH_AXIS = np.arange(1.0, 41.0)  # km, for the misfit against depth
 # A grid node whose linear terms can't be told apart (scaled determinant) is no model.
 _SINGULAR = 1e-9
 _CHUNK = 64
@@ -114,6 +135,7 @@ class Fit:
     n_parameters: int  # the linear terms, and each searched axis with more than one value
     residuals: np.ndarray  # mm/yr, observed minus modelled
     at_edge: tuple[str, ...]  # searched axes whose best values reach the first or last
+    trend_at_limit: bool = False  # the stations ask for a steeper trend than allowed
 
     @property
     def dof(self) -> int:
@@ -203,12 +225,17 @@ def _design(model: Model, x: np.ndarray, search: Search, trend: bool) -> np.ndar
     return np.stack(cols, axis=-1)
 
 
-def _solve(A: np.ndarray, d: np.ndarray, w: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def _solve(
+    A: np.ndarray, d: np.ndarray, w: np.ndarray, limit: float | None = None
+) -> tuple[np.ndarray, np.ndarray]:
     """Weighted least squares at every node for a batch of data sets.
 
     A (nodes, stations, terms); d and w (batch, stations). Returns the terms
     (batch, nodes, terms) and chi-square (batch, nodes), infinite where the terms
     can't be told apart, as when every station is on one side of a creeping fault.
+
+    With `limit` the second term, the trend, stays within +/- limit. Chi-square is a
+    bowl, so where the free trend is outside, the best allowed one is the nearer end.
     """
     N = np.einsum("bs,ksp,ksq->bkpq", w, A, A, optimize=True)
     y = np.einsum("bs,ksp->bkp", w * d, A, optimize=True)
@@ -218,7 +245,24 @@ def _solve(A: np.ndarray, d: np.ndarray, w: np.ndarray) -> tuple[np.ndarray, np.
     ok = np.linalg.det(M) > _SINGULAR
     M = np.where(ok[..., None, None], M, np.eye(M.shape[-1]))
     m = np.linalg.solve(M, (y / scale)[..., None])[..., 0] / scale
-    chi2 = np.einsum("bs,bs,bs->b", w, d, d)[:, None] - np.einsum("bkp,bkp->bk", m, y)
+    dd = np.einsum("bs,bs,bs->b", w, d, d)[:, None]
+    chi2 = dd - np.einsum("bkp,bkp->bk", m, y)
+    if limit is not None and (over := np.abs(m[..., 1]) > limit).any():
+        rest = [i for i in range(m.shape[-1]) if i != 1]
+        t = np.clip(m[..., 1], -limit, limit)
+        held = np.empty_like(m)
+        held[..., 1] = t
+        right = (y[..., rest] - N[..., rest, 1] * t[..., None]) / scale[..., rest]
+        held[..., rest] = (
+            np.linalg.solve(M[..., rest, :][..., rest], right[..., None])[..., 0] / scale[..., rest]
+        )
+        misfit = (
+            dd
+            - 2 * np.einsum("bkp,bkp->bk", held, y)
+            + np.einsum("bkp,bkpq,bkq->bk", held, N, held, optimize=True)
+        )
+        m = np.where(over[..., None], held, m)
+        chi2 = np.where(over, misfit, chi2)
     return m, np.where(ok, np.maximum(chi2, 0.0), np.inf)
 
 
@@ -251,7 +295,10 @@ def _n_parameters(model: Model, search: Search, trend: bool) -> int:
     return n
 
 
-def fit(data: ProfileData, model: Model, search: Search, *, trend: bool = True) -> Fit:
+def fit(
+    data: ProfileData, model: Model, search: Search, *, trend: bool = True,
+    trend_limit: float | None = TREND_LIMIT,
+) -> Fit:  # fmt: skip
     """The minimum chi-square model of the grid."""
     if model not in MODELS:
         raise ValueError(f"model must be one of {', '.join(MODELS)}, not {model!r}")
@@ -262,7 +309,9 @@ def fit(data: ProfileData, model: Model, search: Search, *, trend: bool = True) 
             f"parameters and needs at least {p + MIN_DOF} stations"
         )
     A = _design(model, data.x_km, search, trend)
-    m, chi2 = _solve(A, data.v_orth[None], 1.0 / data.err[None] ** 2)
+    m, chi2 = _solve(
+        A, data.v_orth[None], 1.0 / data.err[None] ** 2, trend_limit if trend else None
+    )
     if not np.isfinite(chi2).any():
         raise ValueError(
             f"these stations can't constrain the {model} model: none of them lies across the fault"
@@ -282,6 +331,8 @@ def fit(data: ProfileData, model: Model, search: Search, *, trend: bool = True) 
         # From the residuals: the expanded form loses digits when the fit is close.
         chi2=float(np.sum((residuals / data.err) ** 2)), n=len(data), n_parameters=p,
         residuals=residuals, at_edge=at_edge,
+        trend_at_limit=bool(trend and trend_limit is not None
+        and abs(terms[1]) >= trend_limit * (1 - 1e-9)),
     )  # fmt: skip
 
 
@@ -312,7 +363,7 @@ class Bootstrap:
 
 def bootstrap(
     data: ProfileData, search: Search, *, trend: bool = True, model: Model = "locked",
-    n_samples: int = 1000, seed: int = 0,
+    n_samples: int = 1000, seed: int = 0, trend_limit: float | None = TREND_LIMIT,
 ) -> Bootstrap:  # fmt: skip
     """Resample the stations with replacement and refit, `n_samples` times.
 
@@ -323,7 +374,9 @@ def bootstrap(
         raise ValueError("the bootstrap needs a model with a fault")
     if n_samples < 1:
         raise ValueError("n_samples must be at least 1")
-    fit(data, model, search, trend=trend)  # refuses what can't be fitted at all
+    fit(
+        data, model, search, trend=trend, trend_limit=trend_limit
+    )  # refuses what can't be fitted at all
     n, p = len(data), _n_parameters(model, search, trend)
     A = _design(model, data.x_km, search, trend)
     x0, depth = _nodes(model, search)
@@ -337,7 +390,10 @@ def bootstrap(
         redrawn += int((~enough).sum())
         counts = counts[enough]
         if len(counts):
-            m, chi2 = _solve(A, np.broadcast_to(data.v_orth, counts.shape), counts * w0)
+            m, chi2 = _solve(
+                A, np.broadcast_to(data.v_orth, counts.shape), counts * w0,
+                trend_limit if trend else None,
+            )  # fmt: skip
             good = np.isfinite(chi2).any(1)
             redrawn += int((~good).sum())
             m, chi2 = m[good], chi2[good]
@@ -359,8 +415,9 @@ def bootstrap(
 
 
 def recovery(
-    data: ProfileData, truth: Fit, search: Search, *, n_samples: int = 200, seed: int = 0
-) -> pd.DataFrame:
+    data: ProfileData, truth: Fit, search: Search, *, n_samples: int = 200, seed: int = 0,
+    trend_limit: float | None = TREND_LIMIT,
+) -> pd.DataFrame:  # fmt: skip
     """Would these stations find this model? Simulate it with their errors and refit.
 
     Rows rate, depth and x0 (whichever the model has); columns truth, low, median and
@@ -377,7 +434,10 @@ def recovery(
     out: list[np.ndarray] = []
     for i in range(0, n_samples, _CHUNK):
         b = d[i : i + _CHUNK]
-        m, chi2 = _solve(A, b, np.broadcast_to(1.0 / data.err**2, b.shape))
+        m, chi2 = _solve(
+            A, b, np.broadcast_to(1.0 / data.err**2, b.shape),
+            trend_limit if truth.trend_fitted else None,
+        )  # fmt: skip
         k = _best(chi2, rng if truth.model == "creep" else None)
         out.append(np.column_stack([m[np.arange(len(k)), k, -1], depth[k], x0[k]]))
     q = np.quantile(np.vstack(out), [0.025, 0.5, 0.975], axis=0)
@@ -386,6 +446,83 @@ def recovery(
         index=["rate", "depth", "x0"], dtype=float,
     )  # fmt: skip
     return table.drop(index="depth") if truth.model == "creep" else table
+
+
+@dataclass(frozen=True)
+class Coverage:
+    """What a station layout could resolve about a fault locked to `depth`."""
+
+    depth: float  # km
+    tier: str  # RATE_AND_DEPTH, RATE_ONLY or NEITHER
+    sigma_rate: float | None  # mm/yr, 1-sigma; None where it can't be worked out
+    sigma_depth: float | None  # km
+    n_left: int  # stations within reach, on each side of the trace
+    n_right: int
+
+
+def coverage(data: ProfileData, depth: float = COVERAGE_DEPTHS[0]) -> Coverage:
+    """Expected errors of rate and locking depth from where the stations are.
+
+    Linearised about COVERAGE_RATE at the trace (x = 0), with an offset. Uses the
+    stations' positions and errors, never their velocities.
+    """
+    near = np.abs(data.x_km) <= COVERAGE_REACH * depth
+    x, err = data.x_km[near], np.maximum(data.err[near], COVERAGE_SIGMA)
+    left, right = int((x < 0).sum()), int((x >= 0).sum())
+    G = np.column_stack([
+        np.arctan(x / depth) / np.pi,
+        -COVERAGE_RATE / np.pi * x / (depth**2 + x**2),
+        np.ones(len(x)),
+    ]) / err[:, None]  # fmt: skip
+    if not left or not right:
+        return Coverage(depth, NEITHER, None, None, left, right)
+
+    def sigmas(columns: list[int]) -> np.ndarray | None:
+        F = G[:, columns].T @ G[:, columns]
+        scale = np.sqrt(np.diag(F))
+        if (scale == 0).any():
+            return None
+        F = F / np.outer(scale, scale)
+        if np.linalg.det(F) <= _SINGULAR:
+            return None
+        return np.asarray(np.sqrt(np.diag(np.linalg.inv(F))) / scale)
+
+    # Both tiers judge the rate with the depth unknown, so a rate-only layout is one
+    # whose rate survives not knowing the depth.
+    s = sigmas([0, 1, 2])
+    if s is None:
+        return Coverage(depth, NEITHER, None, None, left, right)
+    rate, deep = float(s[0]), float(s[1])
+    lim = COVERAGE_LIMITS
+    if rate <= lim["rate_with_depth"] and deep <= lim["depth"]:
+        tier = RATE_AND_DEPTH
+    else:
+        tier = RATE_ONLY if rate <= lim["rate"] else NEITHER
+    return Coverage(depth, tier, rate, deep, left, right)
+
+
+def misfit_by_depth(
+    data: ProfileData, search: Search, *, trend_limit: float | None = TREND_LIMIT,
+    depths: np.ndarray = DEPTH_AXIS,
+) -> pd.DataFrame:  # fmt: skip
+    """The best locked fault at each depth, with the regional trend and without.
+
+    Columns depth, then chi2, rate and x0 with the trend, and the same without it
+    (`_no_trend`; NaN where there are too few stations). A flat curve is a depth these
+    velocities can't tell.
+    """
+    rows = []
+    for d in depths:
+        at = Search(search.x0, np.array([d]))
+        row: dict[str, float | None] = {"depth": float(d)}
+        for trend, tail in ((True, ""), (False, "_no_trend")):
+            try:
+                f = fit(data, "locked", at, trend=trend, trend_limit=trend_limit)
+                row |= {f"chi2{tail}": f.chi2, f"rate{tail}": f.rate, f"x0{tail}": f.x0}
+            except ValueError:
+                row |= dict.fromkeys((f"chi2{tail}", f"rate{tail}", f"x0{tail}"), math.nan)
+        rows.append(row)
+    return pd.DataFrame(rows)
 
 
 @dataclass
@@ -404,31 +541,105 @@ class Result:
     settings: dict[str, Any] = field(default_factory=dict)
     # The creep model's own uncertainty: `bootstrap` and `recovery` are the locked model's.
     creep_bootstrap: Bootstrap | None = None
+    misfit: pd.DataFrame | None = None  # misfit_by_depth
+    coverage: list[Coverage] = field(default_factory=list)
+    # The locked model at the ends of the literature range, when the depth was held.
+    depth_ends: list[Fit] = field(default_factory=list)
 
 
 def run(
     df: pd.DataFrame, profile: Profile, search: Search, *, reference: str | None = None,
-    trend: bool = True, sigma_floor: float = SIGMA_FLOOR, n_samples: int = 1000, seed: int = 0,
+    trend: bool = True, trend_limit: float | None = TREND_LIMIT,
+    sigma_floor: float = SIGMA_FLOOR, reach_km: float | None = None,
+    n_samples: int = 1000, seed: int = 0,
 ) -> Result:  # fmt: skip
     """Fit no fault, a creeping one and a locked one, and say how far to trust the last."""
-    data = prepare(df, profile, reference=reference, sigma_floor=sigma_floor)
-    fits = {m: fit(data, m, search, trend=trend) for m in MODELS}
+    data = within(prepare(df, profile, reference=reference, sigma_floor=sigma_floor), reach_km)
+    fits = {m: fit(data, m, search, trend=trend, trend_limit=trend_limit) for m in MODELS}
     try:
-        other = fit(data, "locked", search, trend=not trend)
+        other = fit(data, "locked", search, trend=not trend, trend_limit=trend_limit)
     except ValueError:  # one station too few for the extra term
         other = None
-    boot = bootstrap(data, search, trend=trend, n_samples=n_samples, seed=seed)
-    creep_boot = bootstrap(data, search, trend=trend, model="creep", n_samples=n_samples, seed=seed)
-    recovered = recovery(data, fits["locked"], search, seed=seed)
+    how: dict[str, Any] = {"trend": trend, "n_samples": n_samples, "seed": seed}
+    boot = bootstrap(data, search, trend_limit=trend_limit, **how)
+    creep_boot = bootstrap(data, search, model="creep", trend_limit=trend_limit, **how)
+    recovered = recovery(data, fits["locked"], search, seed=seed, trend_limit=trend_limit)
     labels = [INTERIM] + ([] if trend else [EXPLORATORY])
     settings = {
         "profile": asdict(profile), "x0": search.x0.tolist(), "depth": search.depth.tolist(),
-        "reference": reference, "trend": trend, "sigma_floor": sigma_floor,
+        "reference": reference, "trend": trend, "trend_limit": trend_limit,
+        "sigma_floor": sigma_floor, "reach_km": reach_km,
         "n_samples": n_samples, "seed": seed,
         "velocities_sha256": hashlib.sha256(df.to_csv(index=False).encode()).hexdigest(),
     }  # fmt: skip
     warnings = _warnings(data, fits, other, boot, search)
-    return Result(data, fits, other, boot, recovered, labels, warnings, settings, creep_boot)
+    return Result(
+        data, fits, other, boot, recovered, labels, warnings, settings, creep_boot,
+        misfit_by_depth(data, search, trend_limit=trend_limit),
+        [coverage(data, d) for d in COVERAGE_DEPTHS],
+    )  # fmt: skip
+
+
+def within(data: ProfileData, reach_km: float | None) -> ProfileData:
+    """The stations no farther than `reach_km` along the profile, either way."""
+    if reach_km is None:
+        return data
+    if not (math.isfinite(reach_km) and reach_km > 0):
+        raise ValueError("the profile's length must be above 0")
+    return data.take(np.flatnonzero(np.abs(data.x_km) <= reach_km))
+
+
+class NotResolvableError(ValueError):
+    """These stations could resolve neither rate nor depth, so nothing was fitted."""
+
+    def __init__(self, coverage: list[Coverage]) -> None:
+        self.coverage = coverage
+        c = coverage[0]
+        why = (
+            "every station is on one side of the fault"
+            if not (c.n_left and c.n_right)
+            else "too few stations, or none in the right places"
+            if c.sigma_rate is None
+            else f"the rate would be uncertain by {c.sigma_rate:.0f} mm/yr"
+        )
+        super().__init__(
+            f"these stations can't resolve a rate on a fault locked to {c.depth:g} km: {why}"
+        )
+
+
+def run_gated(
+    df: pd.DataFrame, profile: Profile, search: Search, *,
+    literature_depth: tuple[float, float, float], reach_km: float | None = None,
+    sigma_floor: float = SIGMA_FLOOR, **kw: Any,
+) -> Result:  # fmt: skip
+    """`run`, fitting only what the stations could resolve.
+
+    `literature_depth` is (default, low, high) in km. It is used when the coverage
+    test allows a rate but no depth: the depth is held there, and the rate is also
+    given at both ends of the range. Raises NotResolvableError when it allows neither.
+    """
+    default, low, high = literature_depth
+    if not 0 <= low <= default <= high:
+        raise ValueError("the literature depth must lie inside its range")
+    data = within(
+        prepare(df, profile, reference=kw.get("reference"), sigma_floor=sigma_floor), reach_km
+    )
+    found = [coverage(data, d) for d in COVERAGE_DEPTHS]
+    if found[0].tier == NEITHER:
+        raise NotResolvableError(found)
+    held = found[0].tier == RATE_ONLY
+    if held:
+        # A fault locked to 0 km is the creep model, which is fitted anyway.
+        search = Search(search.x0, np.array([max(default, DEPTH_AXIS[0])]))
+    result = run(df, profile, search, reach_km=reach_km, sigma_floor=sigma_floor, **kw)
+    if held:
+        how = {k: kw[k] for k in ("trend", "trend_limit") if k in kw}
+        result.depth_ends = [
+            fit(data, "locked", Search(search.x0, np.array([d])), **how)
+            for d in dict.fromkeys(float(max(v, DEPTH_AXIS[0])) for v in (low, high))
+        ]
+    result.settings["literature_depth"] = [default, low, high]
+    return result
 
 
 def _warnings(
@@ -466,6 +677,9 @@ def _warnings(
         if abs(a.rate - b.rate) > TREND_RATE_CHANGE * max(abs(a.rate), abs(b.rate)):
             out.append(f"The rate depends on the regional trend: {a.rate:.1f} mm/yr with it, "
                        f"{b.rate:.1f} without. Check for another fault near the profile.")  # fmt: skip
+    if locked.trend_at_limit:
+        out.append("The regional trend is at its limit: the stations ask for a steeper one. "
+                   "Another fault or a block rotation may be moving them.")  # fmt: skip
     if locked.reduced_chi2 > 3:
         out.append(f"The model fits poorly: reduced chi-square is {locked.reduced_chi2:.1f}. "
                    "Something else moves these stations, or their errors are too small.")  # fmt: skip
@@ -478,7 +692,11 @@ def _warnings(
             out.append(
                 f"{share:.0%} of the resamples put the {names[axis]} at an end of its search range."
             )
-    if not search.covers_depths():
+    if len(search.depth) > 1:
+        low, high = boot.intervals().loc["depth", ["low", "high"]]
+        if high - low > DEPTH_WIDE_KM:
+            out.append(f"The depth is not resolved: its 95% range is {low:g} to {high:g} km.")
+    if len(search.depth) > 1 and not search.covers_depths():
         out.append("The locking depth search doesn't cover 10 to 35 km.")
     if locked.rate is not None and locked.rate < 0:
         out.append("The best rate is right-lateral; the Philippine Fault is left-lateral.")

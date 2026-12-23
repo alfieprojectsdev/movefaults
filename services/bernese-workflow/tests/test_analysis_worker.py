@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime as dt
 import gzip
 import json
+import math
 import os
 import sys
 import threading
@@ -20,7 +21,7 @@ import pytest
 from bernese_workflow import analysis_queue as aq
 from bernese_workflow import analysis_worker as aw
 from bernese_workflow import raw_uploads, run_queue, team_rinex
-from bernese_workflow.analysis_queue import ACCEPT, CONVERT, REJECT, InvalidRequest
+from bernese_workflow.analysis_queue import ACCEPT, CONVERT, MODEL, REJECT, InvalidRequest
 from bernese_workflow.run_queue import Queue, read_json
 
 # Reads "plan.json" beside the raw files' folder: what to write for each day.
@@ -769,3 +770,107 @@ def test_plain_name():
     assert [team_rinex.plain_name(n) for n in names] == [
         "BATU0010.25o", "batu0010.25O", "BATU0010.25o", "BATU0010.25o",
     ]  # fmt: skip
+
+
+# --- profile fits -------------------------------------------------------------------------
+
+SETTINGS = {
+    "azimuth_deg": 90, "origin_lonlat": [122.0, 0.0], "halfwidth_km": 30, "reach_km": 150,
+    "x0_km": 3, "literature_depth_km": [15, 10, 25], "n_samples": 100, "seed": 1,
+}  # fmt: skip
+
+
+def velocities(east_deg) -> str:
+    """Stations along the equator, on a left-lateral fault that crosses it at 122 E."""
+    rows = ["station,lon,lat,ve_mm_yr,vn_mm_yr,sig_ve,sig_vn"]
+    for i, e in enumerate(east_deg):
+        vn = 30 * math.atan(e * 111.3 / 15) / math.pi
+        rows.append(f"S{i:03d},{122 + e},0,0,{vn},1,1")
+    return "\n".join(rows) + "\n"
+
+
+ACROSS = (-1.1, -0.8, -0.5, -0.3, -0.1, -0.04, 0.03, 0.1, 0.3, 0.5, 0.8, 1.1)
+
+
+def model(env: Env, table: str | None = velocities(ACROSS), **kw) -> dict:
+    tid = run_queue.new_id()
+    if table is not None:
+        path = aq.tables_dir(env.q.root) / f"{tid}.csv"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(table)
+    req = aq.make_request(MODEL, "ABC", **{
+        "table": tid, "campaign": "PHSUP", "reference": "PIMO", "segment": "masbate",
+        "settings": SETTINGS, **kw,
+    })  # fmt: skip
+    env.q.submit(req)
+    return req
+
+
+def test_a_fit_runs_and_leaves_what_it_used_beside_its_result(env):
+    req = model(env)
+    env.drain()
+    done = env.result(req)
+    assert (done["outcome"], done["detail"]) == ("fitted", "fitted 12 stations")
+    job = env.q.root / "jobs" / req["id"]
+    assert {p.name for p in job.iterdir()} == {
+        "velocities.csv", "settings.json", "result.json", "picks.csv", "model.log",
+    }  # fmt: skip
+    assert read_json(job / "result.json")["fits"]["locked"]["depth"] == 15
+    assert read_json(job / "settings.json") == SETTINGS
+
+
+def test_stations_that_resolve_nothing_are_an_answer_not_a_failure(env):
+    req = model(env, velocities([0.1, 0.2, 0.3, 0.4, 0.5, 0.6]))
+    env.drain()
+    done = env.result(req)
+    assert done["outcome"] == "not-resolvable" and "one side of the fault" in done["detail"]
+
+
+def test_a_fit_that_cannot_run_says_why(env):
+    lost, bad = model(env, None), model(env, "station,lon\nA,1\n")
+    env.drain()
+    assert env.result(lost)["outcome"] == "refused"
+    assert env.result(bad)["outcome"] == "failed"
+    assert "no column lat" in env.result(bad)["detail"]
+
+
+def test_a_fit_that_takes_too_long_is_stopped(env):
+    req = model(env)
+    slow = [sys.executable, "-c", "import time; time.sleep(60)"]
+    t = time.monotonic()
+    env.drain(env.worker(modeler=slow, model_timeout_s=0.3))
+    assert time.monotonic() - t < 20
+    assert env.result(req)["outcome"] == "failed" and "stopped after" in env.result(req)["detail"]
+
+
+def test_a_fit_left_by_a_dead_worker_is_interrupted(env):
+    req = model(env)
+    env.q.claim(next(iter(env.q.pending())))
+    env.drain()
+    assert env.result(req)["outcome"] == "interrupted" and "this fit" in env.result(req)["detail"]
+
+
+def test_the_days_of_a_fit_cannot_be_accepted(env):
+    req = model(env)
+    env.drain()
+    accept = env.decide(ACCEPT, req["id"], "2021-02-24")
+    env.drain()
+    assert env.result(accept)["outcome"] == "refused"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"table": "../../etc/passwd"}, {"campaign": "../X"}, {"segment": "a/b"},
+        {"reference": "pimo"}, {"settings": None}, {"settings": SETTINGS | {"out": "/tmp"}},
+        {"settings": SETTINGS | {"n_samples": 10**9}}, {"out": "/tmp"},
+    ],
+)  # fmt: skip
+def test_model_request_refuses(bad):
+    good = {
+        "table": run_queue.new_id(), "campaign": "PHSUP", "reference": "PIMO",
+        "segment": "masbate", "settings": SETTINGS,
+    }  # fmt: skip
+    aq.make_request(MODEL, "ABC", **good)
+    with pytest.raises(InvalidRequest):
+        aq.make_request(MODEL, "ABC", **(good | bad))

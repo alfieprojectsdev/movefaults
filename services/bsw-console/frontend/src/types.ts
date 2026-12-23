@@ -414,3 +414,49 @@ export type ServerDay = {
   accepted_by: string
   accepted_at: number | null
 }
+
+// The Model page (bsw_console/modelling.py): interim profile fits. Every number is
+// pogf_geodetic_suite.modeling.interseismic's; the page computes none.
+export type LitValue = { default: number; low: number; high: number; source: string; read: string; confidence: string }
+export type FaultSegment = {
+  key: string; name: string; azimuth: LitValue | null; depth: LitValue; rate: LitValue
+  x0_search: string; expect: string; avoid: string
+}
+export type FaultDefaults = { label: string; read: Record<string, string>; depth_search: string; segments: FaultSegment[] }
+export type ModelSettings = {
+  azimuth_deg: number; origin_lonlat: [number, number]; halfwidth_km: number; reach_km: number
+  x0_km: number; literature_depth_km: [number, number, number]; n_samples?: number; seed?: number
+}
+export type ModelSummary = {
+  id: string; state: string; segment: string; name: string; campaign: string; reference: string
+  by: string; submitted: number | null; finished: number | null; outcome: string | null; detail: string; reason: string
+}
+export type ModelList = {
+  label: string; jobs: ModelSummary[]; user: string; blocked_because: string[]; defaults: FaultDefaults; campaigns: string[]
+}
+export type ModelTier = 'rate-and-depth' | 'rate-only' | 'neither'
+export type ModelCoverage = {
+  depth: number; tier: ModelTier; sigma_rate: number | null; sigma_depth: number | null; n_left: number; n_right: number
+}
+export type ModelName = 'none' | 'creep' | 'locked'
+export type ModelStation = { station: string; x_km: number; v: number; sigma: number; residual?: Record<ModelName, number> }
+export type ModelPreview = { stations: ModelStation[]; withheld: { station: string; reason: string }[]; coverage: ModelCoverage[] }
+export type ModelFit = {
+  trend_fitted: boolean; trend_at_limit: boolean; offset: number; trend_per_100km: number
+  rate: number | null; x0: number | null; depth: number | null; chi2: number; reduced_chi2: number; dof: number; at_edge: string[]
+}
+export type ModelInterval = { low: number; median: number; high: number }
+export type ModelMisfit = { depth: number[]; chi2: (number | null)[]; chi2_no_trend: (number | null)[]; rate: (number | null)[]; rate_no_trend: (number | null)[] }
+export type ModelResult = ModelPreview & { labels: string[] } & (
+  | { state: 'not-resolvable'; why: string }
+  | {
+      state: 'fitted'; depth_held: boolean; trend_limit_per_100km: number; warnings: string[]
+      fits: Record<ModelName, ModelFit>; without_trend: ModelFit | null; depth_ends: ModelFit[]
+      intervals: Record<'locked' | 'creep', Record<string, ModelInterval>>
+      misfit: ModelMisfit; curve: { x_km: number[] } & Record<ModelName, number[]>
+    }
+)
+export type ModelRunDetail = ModelSummary & {
+  label: string; settings: ModelSettings; defaults: FaultSegment | null; default_label: string; read: Record<string, string>
+  result: ModelResult | null; files: string[]; log: string[]
+}

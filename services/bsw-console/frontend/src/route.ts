@@ -15,6 +15,8 @@ export type Route =
   | { page: 'known-errors' }
   | { page: 'convert' }
   | { page: 'conversion'; job: string }
+  | { page: 'model' }
+  | { page: 'model-run'; job: string }
   | { page: 'stations'; campaign: string; year: number }
   | { page: 'inventory'; campaign: string; year: number }
   | { page: 'time-series'; campaign: string; year: number }
@@ -26,6 +28,7 @@ export function parse(hash: string): Route {
   const num = (v: string | null | undefined) => (v && /^\d+$/.test(v) ? Number(v) : undefined)
   if (p[0] === 'known-errors') return { page: 'known-errors' }
   if (p[0] === 'convert') return p[1] ? { page: 'conversion', job: p[1] } : { page: 'convert' }
+  if (p[0] === 'model') return p[1] ? { page: 'model-run', job: p[1] } : { page: 'model' }
   if (p[0] === 'c' && p[1]) {
     const campaign = p[1].toUpperCase()
     // The year-less form is what earlier links used: it opens this year.
@@ -67,6 +70,8 @@ export const href = {
   knownErrors: () => '#/known-errors',
   convert: () => '#/convert',
   conversion: (job: string) => `#/convert/${job}`,
+  model: () => '#/model',
+  modelRun: (job: string) => `#/model/${job}`,
   stations: (c: string, y: number) => `#/c/${c}/${y}/stations`,
   timeSeries: (c: string, y: number) => `#/c/${c}/${y}/time-series`,
 }

@@ -17,6 +17,8 @@ describe('routes', () => {
     expect(parse(href.timeSeries('PHREF', 2025))).toEqual({ page: 'time-series', campaign: 'PHREF', year: 2025 })
     expect(parse(href.run('PHSUP', 2025, 'b2c7a582', 'running'))).toEqual({ page: 'run', campaign: 'PHSUP', year: 2025, run: 'b2c7a582', at: 'running' })
     expect(parse(href.run('PHSUP', 2025, undefined, 292))).toEqual({ page: 'run', campaign: 'PHSUP', year: 2025, at: '292' })
+    expect(parse(href.model())).toEqual({ page: 'model' })
+    expect(parse(href.modelRun('J1'))).toEqual({ page: 'model-run', job: 'J1' })
     expect(href.run('PHSUP', 2025)).toBe('#/c/PHSUP/2025/run')
   })
 })

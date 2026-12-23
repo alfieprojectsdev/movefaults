@@ -58,10 +58,10 @@ SEGMENTS: tuple[Segment, ...] = (
     Segment(
         "leyte-north", "Northern Leyte",
         Value(55, 50, 60, "Fukushima et al. 2019", "F", "High"),
-        Value(1, 0, 3, "Dianala et al. 2020; 7 km (5 to 10) on the Tongonan patch", "F", "High where it creeps, medium at Tongonan"),
+        Value(1, 0, 3, "Dianala et al. 2020, 7 km (5 to 10) on the Tongonan patch; Sharma et al. 2026, 15 to 17 km on some profiles", "F", "High where it creeps, medium at Tongonan"),
         Value(34, 20, 45, "Duquesnoy et al. 1994, as given in Rangin et al. 1999", "F", "Medium"),
         "-3:3:0.5",
-        "Mostly creeping to the surface, so expect the creep model to fit as well as the locked one.",
+        "Mostly creeping to the surface, at 31 to 39 mm/yr (Sharma et al. 2026), so expect the creep model to fit as well as the locked one.",
         "2017-07-06 to at least 2018-06. Don't combine velocities from before 2013 with ones from after 2016.",
     ),
     Segment(
@@ -70,7 +70,7 @@ SEGMENTS: tuple[Segment, ...] = (
         Value(10, 0, 20, _GLOBAL, "F", "Low"),
         Value(30, 15, 45, "Rangin et al. 1999 to the north, Aurelio 2000 to the south", "F", "Low"),
         "-5:5:0.5",
-        "The least-studied segment. The central part creeps; the far south is unknown.",
+        "Creeps at about 38 mm/yr (Sharma et al. 2026). Central Leyte, to the north, creeps at only 8 to 23 and holds a deficit down to about 7 km, on two strands about 5 km apart that this model can't separate.",
         "Steps on 2013-10-15, 2017-02-10 and 2017-07-06 at nearby stations.",
     ),
     Segment(
@@ -81,6 +81,15 @@ SEGMENTS: tuple[Segment, ...] = (
         "-5:5:0.5",
         "Shallow creep of 5 to 17 mm/yr above a locked part, which this model doesn't separate.",
         "2003-02 to 2004-02, and 2020-07 to about 2022.",
+    ),
+    Segment(
+        "luzon-north", "Northern Luzon",
+        None,
+        Value(15, 6, 17, "Yu et al. 2013; test to 30 km, the depth of the seismogenic layer in Tang et al. 2023", "F", "Medium"),
+        Value(24, 20, 25, "Yu et al. 2013, transect at 16 to 17°N", "F", "Medium"),
+        "-5:5:0.5",
+        "Locked. Several splays share the motion (Hsu et al. 2016 give 8 to 19 mm/yr on one), so one fault stands for all of them.",
+        "2022-07 onwards at sites near Abra: a step and its decay (Tang et al. 2023).",
     ),
     Segment(
         "luzon-central", "Central Luzon (Digdig)",
@@ -94,7 +103,7 @@ SEGMENTS: tuple[Segment, ...] = (
     Segment(
         "guinayangan", "Guinayangan",
         None,
-        Value(15, 10, 30, "Central Luzon used as the analogue", "X", "Low"),
+        Value(28, 20, 56, "Yu et al. 2013, southern transect: poorly bounded, dip 70°", "F", "Low"),
         Value(35, 25, 45, "Rangin et al. 1999; Yu et al. 2013 give 40 (33 to 52)", "F", "Low"),
         "-5:5:0.5",
         "Locked. No review of this segment has been done.",

@@ -11,9 +11,12 @@ convert         one station's uploaded raw files through rinex-convert, into
 convert-accept  days of a finished convert job, copied into $D/RINEX2/<year>/,
                 where stage_year_obs.py --rinex2 can take them.
 convert-reject  days of a finished convert job a person decided not to use.
+model           one interim profile fit (pogf-modeling interseismic), into
+                jobs/<request id>/. Nothing else reads or changes with it.
 
-No field may carry a path. ``upload_id`` and ``job`` are ids the worker looks up
-under its own state directory, and ``sta`` is a file name looked up in $D/REF54.
+No field may carry a path. ``upload_id``, ``table`` and ``job`` are ids the worker
+looks up under its own state directory, and ``sta`` is a file name looked up in
+$D/REF54.
 """
 
 from __future__ import annotations
@@ -29,7 +32,8 @@ from .run_queue import InvalidRequest, Queue, validate_common
 DEFAULT_STATE = Path.home() / ".local/state/bernese-workflow/analysis"
 
 CONVERT, ACCEPT, REJECT = "convert", "convert-accept", "convert-reject"
-KINDS = (CONVERT, ACCEPT, REJECT)
+MODEL = "model"
+KINDS = (CONVERT, ACCEPT, REJECT, MODEL)
 MAX_DATES = 400  # more than a year of days in one decision is a mistake
 
 # Written by the worker, never by a submitter.
@@ -42,12 +46,15 @@ _STATION = re.compile(r"[A-Z0-9]{4}")
 # rinex-convert's own rule for --operator: RINEX gives the field 20 characters.
 _OPERATOR = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,19}")
 _STA = re.compile(r"[A-Za-z0-9_]{1,32}")
+_CAMPAIGN = re.compile(r"[A-Z0-9_]{1,32}")
+_SEGMENT = re.compile(r"[a-z0-9-]{1,32}")
 
 _COMMON = {"v", "id", "kind", "submitted", "submitted_by", "reason"}
 _FIELDS = {
     CONVERT: _COMMON | {"station", "upload_id", "operator", "year", "sta", "antenna_from_sta"},
     ACCEPT: _COMMON | {"job", "dates"},
     REJECT: _COMMON | {"job", "dates"},
+    MODEL: _COMMON | {"table", "campaign", "reference", "segment", "settings"},
 }
 
 
@@ -79,6 +86,17 @@ def _dates(req: dict) -> list[str]:
     return v
 
 
+def _model_settings(v: object) -> None:
+    """The numbers of a fit. The rules are the fit's own, so they can't differ from it."""
+    # Imported here: it loads numpy and pandas, which the rest of the queue doesn't need.
+    from pogf_geodetic_suite.modeling.interseismic_run import RunSettings
+
+    try:
+        RunSettings.from_dict(v)
+    except ValueError as exc:
+        raise InvalidRequest(str(exc)) from None
+
+
 def validate(req: object) -> dict:
     """Return the request if the analysis worker may act on it, else raise InvalidRequest."""
     req = validate_common(req, KINDS, WORKER_FIELDS)
@@ -103,6 +121,13 @@ def validate(req: object) -> dict:
         if from_sta and req.get("sta") is None:
             raise InvalidRequest("antenna_from_sta needs sta")
         return req
+    if kind == MODEL:
+        _matching(req, "table", ID, "a velocity table's id")
+        _matching(req, "campaign", _CAMPAIGN, "a campaign's name")
+        _matching(req, "reference", _STATION, "4 capital letters or digits")
+        _matching(req, "segment", _SEGMENT, "a segment's key")
+        _model_settings(req.get("settings"))
+        return req
     _matching(req, "job", ID, "a convert request's id")
     _dates(req)
     if kind == REJECT and not req.get("reason", "").strip():
@@ -124,6 +149,11 @@ def make_request(
     }
     req.update({k: v for k, v in fields.items() if v is not None})
     return validate(req)
+
+
+def tables_dir(root: Path) -> Path:
+    """Where a submitter puts the velocity table a model request names, as <id>.csv."""
+    return root / "tables"
 
 
 def analysis_queue(root: Path | str | None = None) -> Queue:
