@@ -1,8 +1,7 @@
 # Work instruction (draft): processing GPS data with the BSW 5.4 console
 
-**Draft, 5 November 2026. Not yet reviewed by the processing team.** Checked
-against `main` after pull request 346, and against the console as deployed on
-gps3 that day.
+**Draft, 23 December 2026. Not yet reviewed by the processing team.** Checked
+against `main` after pull request 423, which is what gps3 has run since that day.
 
 This is a companion to the October 2025 work instruction for BSW 5.2
 (`docs/bern52/Work_Instruction_ao20251030.docx`, called "the 5.2 work
@@ -19,7 +18,8 @@ who does it.
 run records, signed in as `demo`. They show what each page looks like, not any real
 result. There are two exceptions: the protocol file on the Failure page is a real
 captured failure kept as a test fixture, and the entries on the Known errors page
-are the project's real list, with made-up counts. `scripts/console_screenshots.py` retakes them when a
+are the project's real list, with made-up counts. The fault on the Model page is made up
+too, and lies in the open sea. `scripts/console_screenshots.py` retakes them when a
 page changes. Each one shows what one page looks like, so they don't add up to one consistent run: a day can read differently from one image to the next.
 
 ## 1. Objective and scope
@@ -27,17 +27,17 @@ page changes. Each one shows what one page looks like, so they don't add up to o
 The objective is unchanged: one standard way to process GPS data, so results
 are consistent and reproducible.
 
-The scope differs in one place. The 5.2 work instruction covers three tasks:
-data conversion (§4), Bernese processing (§5) and time series (§6). The console
-covers §5 and part of §6. **§4, raw data to RINEX, is unchanged.** Keep
-following the 5.2 work instruction for it.
+The 5.2 work instruction covers three tasks: data conversion (§4), Bernese
+processing (§5) and time series (§6). The console covers §4 for continuous stations,
+§5, and part of §6, including a first, interim fault model (6.4). **For campaign
+stations, §4 is unchanged:** keep following the 5.2 work instruction for them.
 
 Two roles appear below.
 
 - **Processing staff** follow processing, check plans and results, read
   failures and record outlier decisions. They use the console in a browser and
   need no Linux. Those the maintainer names as **operators** can also start,
-  stop and redo runs.
+  stop and redo runs, reserve gps3, convert raw files and run fault models.
 - **The 5.4 maintainer** looks after gps3: the campaign files, the products, the
   run worker and anything that needs the command line.
 
@@ -47,7 +47,7 @@ Two roles appear below.
 |---|---|---|
 | Where Bernese runs | Each person's Windows PC | One Linux server, gps3. Nobody opens the Bernese menu program on it |
 | How you see it | The Bernese menu, File Explorer, Notepad++ | The console, in a browser on any office PC |
-| Campaign | One campaign, e.g. `PHIVOLCS`, selected in the menu | Configured campaigns (today LUZON, PHREF and PHDEN), picked in the console's header. Each day runs in its own working campaign (e.g. `LZY250360`), so several days run at once |
+| Campaign | One campaign, e.g. `PHIVOLCS`, selected in the menu | Configured campaigns (today LUZON, PHREF, PHDEN, PHPAR and PHSUP), picked in the console's header. Each day runs in its own working campaign (e.g. `LZY250360`), so several days run at once |
 | Final coordinates | `F1_$YSS+0.CRD`, two-digit year (`F1_251520.CRD`) | `FIN_` with a four-digit year (`FIN_20251520.CRD`). The Day page shows the 5.2 name beside each 5.4 name |
 | Frame and antenna model | IGS14, I14 | IGS20, I20, because I14 can't run on 5.4 at these dates. Coordinates and velocities from gps3 are not directly comparable with 5.2 results: the frame and antenna model both differ, and the size of that difference hasn't been measured for our stations |
 | Orbits, clocks, ERP | IGS finals from CDDIS, or `FTP_DWLD` | CODE finals (`COD0OPSFIN`), fetched by the maintainer with `scripts/fetch_igs_products.sh` from a mirror, because the AIUB FTP server is blocked from gps3 |
@@ -65,12 +65,16 @@ allowed through gps3's firewall: tell the maintainer.
 
 The header shows your name, and whether the BPE lock is held and by which run.
 Anyone signed in can read every page and record outlier decisions. Only operators
-can use **Start**, **Queue preflight**, **Stop** and **Redo**, or send and decide on
-raw files on the **Convert** page; for anyone else the console refuses them. **The maintainer sets the operator list.**
+can use **Start**, **Queue preflight**, **Stop** and **Redo**, reserve gps3, send and
+decide on raw files on the **Convert** page, or run a fit on the **Model** page; for
+anyone else the console refuses them. **The maintainer sets the operator list.**
 
 The pages are **Campaigns**, **Convert**, **Inventory**, **Calendar**, **Runs**, **Plan**, **Known errors**,
-**Station files** and **Time series**. Pick a day on the Calendar and **Open this
+**Station files**, **Time series** and **Model**. Pick a day on the Calendar and **Open this
 day** for its **Day** page; **Failure** and **Redo** open from there.
+
+**Inventory** shows, per station and year, how many days have RINEX, how many were
+processed, and which are waiting between the two.
 
 **Campaigns** is the first page: where each campaign stands, year by year, and what
 happened most recently.
@@ -80,8 +84,9 @@ happened most recently.
 ## 4. Data conversion (5.2 §4)
 
 **For continuous stations, use the Convert page.** It replaces converting by hand on
-your PC. The page is new, so until the maintainer says it is running, convert as the
-5.2 work instruction says.
+your PC. It has been running on gps3 since 23 December 2026 and has not yet been tried
+with a real raw file, so compare its first days with your own conversion before
+accepting them.
 
 1. Open **Convert** and choose the station's raw files, as they came from the receiver.
    One station at a time, at most 200 MB, which is about four months of 15-second data.
@@ -91,11 +96,16 @@ your PC. The page is new, so until the maintainer says it is running, convert as
 3. Press **Send and convert**, and keep the page open until it says the files are stored
    on gps3: closing it before then stops the sending, and nothing is kept. After that you
    can close it. A few days convert in seconds; a few months take minutes.
+
+   ![Convert page: the form for one station's raw files, a list with one conversion waiting for a decision and one decided, and two accepted days to upload to the file server.](images/bsw_console/convert.png)
+
 4. Open the conversion from the list. Each day shows its number of epochs, what was
    checked, and how it compares with the team's file for that day. Click the file name
    to download the RINEX and look at it.
 5. Tick the days you want and press **Accept**. To turn days down, give a reason and
    press **Reject**. A decision can't be changed.
+
+   ![One conversion: two days ticked to decide on, one held because its date is not confirmed, and the Accept and Reject buttons.](images/bsw_console/convert_days.png)
 
 An accepted day is ready for the maintainer to stage into a campaign on gps3. A day
 nobody has accepted is never used in a run.
@@ -161,7 +171,7 @@ shows them but does not edit them yet.
 | 5.3.2 Set session | On **Plan**, choose the first and last day |
 | 5.3.3 Copy RINEX from DATAPOOL to RAW | Don't. The service stages each day's files itself. On gps3, RAW is working space and may hold leftovers from earlier runs |
 | 5.3.4–5.3.9 Create STA (RNX2STA), CRD and ABB (RXOBV3), ATL (GRDS1S2), PLD (EDITPLD), VEL (NUVELO), CLU (EDITCLU) | Maintainer task on gps3. Open **Station files** to see, for each station, which of the eight files list it and which don't, and codes that appear under two names |
-| 5.3.10 BLQ from the Chalmers ocean-loading service | Still manual: the service is external and replies by email. The maintainer merges the reply with `scripts/merge_blq.py`. **Station files** lists stations missing from the BLQ, and counts a block Bernese skips (its name line naming another station) as missing |
+| 5.3.10 BLQ from the Chalmers ocean-loading service | Still by email, because the service is external. **Station files** gives the lines to paste into the service's form for each station without a block, and **Check the reply** checks what comes back. The maintainer then merges it with `scripts/merge_blq.py`. The page also lists stations missing from the BLQ, and counts a block Bernese skips (its name line naming another station) as missing |
 | 5.3.11 Copy the eight files into `DATAPOOL\REF52` | Maintainer task. On gps3 the reference folder is `REF54` |
 
 ![Station files page: one row per station, a tick for each of the eight files that lists it. NEW1 has a dash under BLQ and a note that ocean loading would fail.](images/bsw_console/station_files.png)
@@ -187,7 +197,7 @@ replacing the a priori coordinates. On gps3 all of it is a maintainer task.
 | 5.5.4 note: Kill, then Reset CPU file | The console has no Kill button. **Stop after the current block** (operators) ends a run the console started, after the block of days in progress, and kills nothing. A run started from the command line is stopped there. A BPE that has to be killed is a maintainer task |
 | 5.5.5 Check SAVEDISK outputs | Open the day on **Calendar**. The **Day** page lists the seven archived results with their 5.2 names, opens each in a viewer with search, and shows the stations in the solution, the stations dropped since the day before, and the HELMCHK RMS |
 | 5.5.5 On error, open `$YSS+0_$PID_$SUBID.LOG` | **Why it failed**, on a failed day, opens the **Failure** page: the failed step (PID), script and program, the matching known-errors entry if there is one, and the log lines, with earlier attempts greyed out |
-| 5.5.6 Replace the a priori CRD with the final one | Maintainer task. A "use as a priori" action is planned but not built |
+| 5.5.6 Replace the a priori CRD with the final one | Maintainer task. **Station files** shows what would change, station by station. Replacing the file from the console is not built |
 
 ### 5.6 Routine processing
 
@@ -219,7 +229,8 @@ This replaces 5.6.1.1 to 5.6.1.7.
 
    ![Plan page: days and PCF on the left. On the right, the checks: 5 of 6 days will run with one short of reference stations, MAXPAR, WAITs and products, and Start off until a preflight finishes.](images/bsw_console/plan.png)
 
-5. To run it, if you are an operator:
+5. To run it, if you are an operator, first look at the board at the top of **Runs**
+   (5.6.1a) to see who is using gps3. Then:
    - **Queue preflight** for the days. Start opens only after a preflight for
      exactly those days has finished OK in the last 7 days;
    - **Start**. The run worker on gps3 starts the run when the BPE lock is free.
@@ -260,6 +271,29 @@ This replaces 5.6.1.1 to 5.6.1.7.
    back.
 
    ![Redo page for a synthetic day: the seven files that will move aside, what happens if the redo succeeds or fails, and the form with a reason and the DOY typed in.](images/bsw_console/redo.png)
+
+#### 5.6.1a Sharing gps3
+
+gps3 processes one run at a time. The board at the top of **Runs** shows everyone who is
+signed in the same picture:
+
+- **Running now:** whose run it is, how many of its days are done, and an estimated
+  finish once its first block of days is done. Early on, the estimate runs late.
+- **Reserved:** who has said they will need gps3, for which dates and for what.
+- **Waiting:** the queued requests. One that has waited 24 hours while gps3 was free is
+  dropped without being run; time while a run holds gps3 doesn't count. Dropped
+  requests stay listed for 7 days, so you can queue them again.
+
+![The run board: nothing running, one reservation in force by another user, and one preflight waiting with its expiry time.](images/bsw_console/run_board.png)
+
+To reserve gps3 for a long run, an operator presses **Reserve gps3**, gives the first and
+last day (at most 14 days after the first) and says what it is for. Every operator with an
+address on file is emailed. The one who made it, or the maintainer, can **Change** or
+**Withdraw** it.
+
+**A reservation is a notice; it doesn't block anyone.** While someone else's is in force,
+**Start**, **Queue preflight** and **Redo** show it and queue nothing until you press
+**Queue it anyway**. Talk to them first.
 
 #### 5.6.2 Updating station information
 
@@ -375,18 +409,74 @@ can be read either way.
 For a velocity map, the maintainer runs `scripts/make_velocity_field.py`, which
 writes GMT `psvelo` input. It is not in the console.
 
+### 6.4 Fault models (interim)
+
+**This is an interim method, waiting for the team's review in January 2027. Don't quote
+a result from it as a PHIVOLCS result.** The page says so too, as does the `result.json`
+it writes.
+
+The **Model** page estimates how fast a fault slips and how deep it is locked, from the
+station velocities along one straight line across it (a profile). In 5.2 this was done in
+MATLAB, outside the work instruction.
+
+1. Open **Model** and choose the **Fault segment**. The published direction, locking depth
+   and slip rate for it appear with their sources. They are from the literature, not
+   fitted. **Another fault** has none: give a depth and a range you can defend.
+2. Choose the campaign the velocities come from and the station they are **relative to**.
+   Choose a quiet station with a long record. Its noise goes into every other station's
+   error, so a different one can change whether anything can be fitted at all.
+3. Type the longitude and latitude where the profile **crosses the fault**. The page doesn't
+   supply this point: read it from a fault map, and write which map in the **Note**. If the
+   direction is empty, use the direction of the fault trace plus 90 degrees.
+4. Leave the half-width (30 km), the length (150 km each side) and the distance the fault
+   may sit from the mapped trace as they are, unless you have a reason to change them.
+   Every station inside is used. None can be left out because it fits badly.
+5. Press **Check the stations**. Nothing is run yet. The page says which of these the
+   stations could resolve:
+
+   | The page says | What a fit does |
+   |---|---|
+   | The slip rate and the locking depth | Fits both. Needs at least 7 stations on the profile |
+   | The slip rate but not the locking depth | Holds the depth at the value given, and fits the rate. Needs at least 6 |
+   | Neither | Nothing: **Run the fit** stays off |
+
+   ![Model page: the form for a made-up fault, twelve stations plotted by distance from the fault, and a line saying the slip rate and locking depth could both be resolved.](images/bsw_console/model.png)
+
+6. If you are an operator, press **Run the fit**. The run opens on its own page and stays in
+   the list under **Runs** on the Model page. It doesn't use Bernese, so it doesn't wait for gps3
+   to be free of a processing run.
+
+**Reading the result.** Read **Before using this** first, if it is there. Then, in
+**Fitted models**:
+
+- **Locked fault** is the answer: the slip rate, the depth it is locked to and, in
+  brackets, the 95% range. A positive rate is left-lateral. "Held" beside a depth means it
+  was given, not fitted.
+- The row below it is the same fault with the regional trend left out (or added, if the
+  answer has none). If the two rates differ much, the answer depends on that choice.
+- **Creeping to the surface** and **No fault** are there to compare with. If their reduced
+  χ² is about as low as the locked fault's, the velocities can't tell them apart.
+- **Reduced χ²** well above 1 is a poor fit. The velocity uncertainties are too small
+  (see the velocity field cautions above), which also raises it.
+
+Under **Misfit at each locking depth**, a flat curve means the velocities can't tell one
+depth from another. The velocities and settings used are kept with the run, and its files
+can be downloaded at the bottom of the page.
+
+![A finished run on the made-up fault: the table of fitted models, the stations with the locked and creeping curves, the misfit at each locking depth, and the stations used.](images/bsw_console/model_run.png)
+
 ## 7. What the console does not do yet
 
 | | Where it stands |
 |---|---|
-| Listing queued requests | Not built. A queued request can be cancelled only on gps3 |
+| Cancelling a queued request | Not built. The run board lists them (5.6.1a), but one can be cancelled only on gps3 |
 | Start with skipped steps, another RNXGRA or another PCF | Refused on purpose: the console runs the PCF whole. These stay on the command line |
-| Editing station files, adding a site, "use as a priori", checking a BLQ reply | Planned (console stage 4). **Station files** is read-only today |
+| Editing station files, adding a site, replacing the a priori CRD | Planned (console stage 4). **Station files** is read-only today |
 | GEN folder age against AIUB's | Not in the console. A nightly job emails the maintainer what differs (5.6.5) |
 | Confirmed outliers leaving the published fit | Waiting on the team's decision (section 9, question 2). Today they change only the side-by-side fit |
 | Ambiguity fixing rate on the Day page | Not available: the AMB summaries are not archived |
 | Days left out of a run on purpose | Never shown as "excluded", because the run record does not keep plans |
-| Steps after velocities: profiles, the 2-D model, bootstrap, figures, MCMC | Still MATLAB. `matlab_to_gps3_guide.md` lists every MATLAB step and where it is done now |
+| Steps after velocities | One profile with a locked-fault fit and bootstrap is on the **Model** page, as an interim method (6.4). Shallow creep above a locked part, a second fault on the same profile, MCMC and the published figures are still MATLAB. `matlab_to_gps3_guide.md` lists every MATLAB step and where it is done now |
 
 ## 8. Automation gaps beyond the console
 
@@ -406,7 +496,7 @@ What they list as still open, in short:
 
 | Task | Open |
 |---|---|
-| §4 Raw data to RINEX | Not started. It waits on getting field metadata (antenna type and height) into a machine-readable form, which the field-ops logsheet app does. It also needs the Linux `runpkr00` tested on a real Trimble file, and a decision on reading Leica raw data. `teqc` can't read RINEX 3 |
+| §4 Raw data to RINEX | The Convert page covers continuous stations (section 4). Open: a trial with a real raw file sent from the page, and campaign stations, which wait on the field-ops logsheet app for antenna type and height |
 | §5 Bernese processing | Largely automated: production runs through the processing service since 4 November 2026. Open: explaining why the reprocessed PHREF 2025 coordinates differ from the ones they replaced (median 0.02 mm, maximum 40.5 mm a day), and whether any velocity moved. No solution is written to the database yet |
 | §6 Time series | The velocity computation is ported and checked against the MATLAB output. Open: outlier detection on residuals from the fit instead of raw values; detecting offsets that are not in the catalogue yet, which needs a different statistic from IQR; one place to keep processed data and plots; a before-and-after view at each offset; a copy of the continuous stations' offsets catalogue. Production plotting still runs `RUNX_v2.py` |
 
@@ -435,4 +525,6 @@ thing to fix: losing them would lose the procedure.
    LUZON list)?
 4. Start, Stop and Redo are limited to the maintainer's list of operators. Is the
    list right?
-5. Is anything you do in the 5.2 menu missing from this document?
+5. Is the interim fault model's method acceptable, and which map should the crossing points
+   on the Model page come from? (January 2027 review; `docs/SETTLED.md` §3.)
+6. Is anything you do in the 5.2 menu missing from this document?
