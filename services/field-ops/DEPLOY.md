@@ -226,7 +226,7 @@ sites they are actually visiting, which the 10 demo rows do **not**.
 ```
 
 That loads the real inventory from `data/network_inventory/` — 138 continuous
-CORS stations, 13 staff, 117 equipment-history rows — rather than the demo ten.
+CORS stations, 14 staff, 117 equipment-history rows — rather than the demo ten.
 
 **The `initials` column of `staff.csv` becomes the username.** One account per
 row, uppercased, and login is case-insensitive. `full_name` currently repeats

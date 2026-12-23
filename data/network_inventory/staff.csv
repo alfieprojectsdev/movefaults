@@ -5,6 +5,7 @@ ARLA,ARLA,data_processor,true
 ARP,ARP,admin,true
 CJVC,CJVC,admin,true
 ERPE,ERPE,field_staff,true
+KLPF,KLPF,data_processor,true
 NJTM,NJTM,field_staff,true
 PDFB,PDFB,admin,true
 PPG,PPG,field_staff,true
