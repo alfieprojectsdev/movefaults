@@ -209,7 +209,9 @@ This replaces 5.6.1.1 to 5.6.1.7.
 2. Open **Campaigns**. Each campaign shows, per year, how many days are fixed,
    float, failed and not run, and its last run and that run's state.
 3. Open **Calendar** for the campaign and year. Each day is coloured fixed,
-   float, failed, running, queued or not run.
+   float, failed, running, queued, excluded or not run. An excluded day has no
+   solution, and the latest run to mention it left it out: too little data, or listed
+   by hand.
 
    ![Calendar page for LUZON 2025: one square per day, coloured by state, with a failed day selected and links to open the day or see why it failed.](images/bsw_console/calendar.png)
 
@@ -249,7 +251,8 @@ This replaces 5.6.1.1 to 5.6.1.7.
    ![Runs page: a halted run with one day done, one failed at PID 513 and one not started, and the circuit-breaker counters.](images/bsw_console/runs.png)
 
 7. When it finishes, check a few days on **Day** (5.6.1.7): the stations in the
-   solution, any drops, and the HELMCHK RMS.
+   solution, any drops, the HELMCHK RMS, and the share of ambiguities resolved by
+   each method.
 
    ![Day page: how the result was produced, its quality, its attempts, and the seven results with their 5.4 and 5.2 names.](images/bsw_console/day.png)
 
@@ -474,8 +477,6 @@ can be downloaded at the bottom of the page.
 | Editing station files, adding a site, replacing the a priori CRD | Planned (console stage 4). **Station files** is read-only today |
 | GEN folder age against AIUB's | Not in the console. A nightly job emails the maintainer what differs (5.6.5) |
 | Confirmed outliers leaving the published fit | Waiting on the team's decision (section 9, question 2). Today they change only the side-by-side fit |
-| Ambiguity fixing rate on the Day page | Not available: the AMB summaries are not archived |
-| Days left out of a run on purpose | Never shown as "excluded", because the run record does not keep plans |
 | Steps after velocities | One profile with a locked-fault fit and bootstrap is on the **Model** page, as an interim method (6.4). Shallow creep above a locked part, a second fault on the same profile, MCMC and the published figures are still MATLAB. `matlab_to_gps3_guide.md` lists every MATLAB step and where it is done now |
 
 ## 8. Automation gaps beyond the console

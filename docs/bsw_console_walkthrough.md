@@ -30,7 +30,7 @@ Record results outside this repository: they name real stations and people.
 | 4 | Reads the day and compares it with the team's file | 4, step 4 | They can say what was checked and how the two differ | The two RINEX files' epochs and header |
 | 5 | Rejects the day, with the reason "walkthrough test". Accept it only if the team wants to use it: a decision can't be changed | 4, step 5 | The day shows the decision and their name | The raw file is still stored. An accepted day is in `DATAPOOL/RINEX2/<year>` |
 | 6 | Plans the chosen days | 5.6.1, step 4 | They can explain each check | |
-| 7 | Reserves gps3 for today, then withdraws it | 5.6.1a | The board shows it, then doesn't | The operators' email arrived |
+| 7 | Reserves gps3 for today, and withdraws it once the email has come (up to 5 minutes; withdrawn sooner, none is sent) | 5.6.1a | The board shows it, then doesn't | The operators' email arrived |
 | 8 | Queues a preflight, waits for it, presses **Start** | 5.6.1, step 5 | The run shows on the board | The worker's log, and the emails |
 | 9 | Follows the run, then checks a day | 5.6.1, steps 6 and 7 | They report the stations, any drops and the HELMCHK RMS | All seven results are in SAVEDISK |
 | 10 | Opens **Why it failed** on an old failed day | 5.6.1, step 8 | They can say what the remedy is | |
