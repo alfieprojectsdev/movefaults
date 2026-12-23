@@ -76,8 +76,13 @@ back silently.
 > **Correction, 2026-12-23: written, but not in use.** `fiducial_set.py` (GEO-001,
 > PR #112) resolves the file and records its hash and stations, and is tested. No
 > run calls it: nothing in `services/` or `scripts/` outside its own tests imports
-> it. Runs still don't record their datum. What is left is small: call it when a
-> run starts and write the result to the ledger.
+> it. Runs still don't record their datum. **Calling it when a run starts won't
+> work:** the live `R2S_FIN/ADDNEQ2.INP` names the placeholder
+> `./DUMMY/STA/REF_19800060.FIX`, which BSW replaces with each session's own
+> `STA/REF_<yyyyddd>0.FIX`, and the function raises on a file that isn't there.
+> HELMCHK (PID 513) can also send the solve back to 511 with fewer stations. So
+> read each session's `REF_*.FIX` after its solve, before the campaign is cleaned
+> up, and write one ledger entry per day.
 
 > Bonus, already known: that path contains a Windows separator
 > (`PHIVOLCS\STA\`), the same class `panel_sanitizer.py` exists to fix. Worth
@@ -322,8 +327,9 @@ a variant panel set and process file, and a separate result folder.
 - **Change both files.** ADDNEQ2 has its own gradient spacing, and at 24 hours it
   could combine the 3-hour values away. Then the test would show no difference for
   the wrong reason. Check the number of gradient parameters in the output.
-- **Watch the parameter limit** (`docs/bernese_maxpar_limit.md`): eight times as
-  many gradient parameters per station.
+- **Watch the parameter limit** (`docs/bernese_maxpar_limit.md`): 4.5 times as
+  many gradient parameters per station (18 a day instead of 4: north and east at 9
+  epochs instead of 2).
 - **Use at least a month, and a wet season one.** That is when gradients should
   matter most here.
 - Keep 24 hours unless the scatter clearly improves. A change of setting part way

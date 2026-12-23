@@ -197,8 +197,9 @@ about it and is currently unrecorded.
 - Fail loudly if unresolvable rather than letting BPE fall back silently
 - Confirm `panel_sanitizer.py` covers the Windows separator in `FREESTA_F`
 - **Open (found 2026-12-22):** nothing outside its tests imports `fiducial_set.py`,
-  so runs still don't record their datum. Call it when a run starts and write the
-  file name, hash and station list to the ledger.
+  so runs still don't record their datum. The live panel names a placeholder that BSW
+  replaces per session, so read each session's `STA/REF_*.FIX` after its solve (not at
+  run start) and write the file name, hash and station list to the ledger.
 
 *Files: `campaign_builder.py`, `orchestrator.py`. See `provenance_record_design.md`.*
 

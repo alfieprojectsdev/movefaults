@@ -648,7 +648,7 @@ change the panel:
 
 - The abstract credits the shorter troposphere intervals together. This brief
   has no figure for what the gradient interval did by itself.
-- Eight times as many gradient parameters per station makes a larger normal
+- 4.5 times as many gradient parameters per station (18 a day, not 4) makes a larger normal
   equation, and gps3 has met that limit before (`docs/bernese_maxpar_limit.md`).
 
 Also from [TAK23]: stations and satellites are excluded automatically when their
