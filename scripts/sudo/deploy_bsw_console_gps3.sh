@@ -82,6 +82,11 @@ fi
 
 OPERATORS="" MAINTAINER="" WANT_ACTIONS=off TS_REF=""
 while [ $# -gt 0 ]; do
+  # An empty value (an unset variable, say) would otherwise read as "not given" and
+  # keep the current people.
+  case "$1" in --operators|--maintainer)
+    [ -n "${2:-}" ] || { echo "FATAL: $1 needs a value; $1 none clears it" >&2; exit 1; } ;;
+  esac
   case "$1" in
     --operators) OPERATORS=$2; shift 2 ;;
     --maintainer) MAINTAINER=$2; shift 2 ;;
