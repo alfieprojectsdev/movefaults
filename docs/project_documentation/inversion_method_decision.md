@@ -1,6 +1,9 @@
-# Which inversion method — a decision record awaiting sign-off
+# Which inversion method — an interim choice, pending team review
 
-**Status: RECOMMENDATION, NOT A DECISION.** The choice is PHIVOLCS'. This
+**Status: INTERIM since 2026-12-23** (`docs/SETTLED.md`, section 3): grid search with
+a bootstrap now, MCMC later, until the team meets in January 2027. The final choice is
+PHIVOLCS'. The interim fit is `modeling/interseismic.py`; `modeling/profile2d.py`
+stays the port that reproduces the published numbers. This
 records the evidence, the recommendation, and what changed once the three
 candidates were actually inspected rather than compared on description.
 
@@ -151,5 +154,7 @@ it commits to nothing this document has not argued for.
 `modeling/disloc.py` removed the MATLAB dependency underneath **all three**
 methods, so that part of the work is not contingent on this decision.
 
-**Not implemented, pending the answer:** the bootstrap's process-pool
-parallelism, and any MCMC port.
+The bootstrap is implemented twice: `modeling/profile2d.py` ports
+`bootstrap_v2.py` as it is, and `modeling/interseismic.py` is the interim fit.
+
+**Not implemented, pending the answer:** any MCMC port.

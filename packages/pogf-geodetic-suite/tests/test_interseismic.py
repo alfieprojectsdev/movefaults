@@ -1,0 +1,204 @@
+"""The interim profile fit: does it find what was put in, and does it say when it can't?"""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pytest
+from pogf_geodetic_suite.modeling import fault_defaults, interseismic
+from pogf_geodetic_suite.modeling.cli import parse_axis
+from pogf_geodetic_suite.modeling.interseismic import EXPLORATORY, INTERIM, Search, bootstrap, fit
+from pogf_geodetic_suite.modeling.inversion import green_function
+from pogf_geodetic_suite.modeling.profile2d import COLUMNS, Profile, ProfileData
+
+X = np.array([-120, -90, -60, -40, -25, -12, -4, 3, 9, 20, 35, 55, 80, 110.0])
+SEARCH = Search(np.arange(-5, 5.5, 0.5), np.arange(1, 41.0))
+AZIMUTH = 73.0
+
+
+def locked(x, rate, depth, x0=0.0):
+    return rate * np.arctan((x - x0) / depth) / np.pi
+
+
+def profile_data(v, x=X, err=1.0):
+    return ProfileData(np.array([f"S{i:03d}" for i in range(len(x))]), x, v, np.full(len(x), err))
+
+
+def table(v, x=X, err=1.0):
+    """A velocity table whose stations sit on the profile and move only across it."""
+    a = np.radians(AZIMUTH)
+    df = pd.DataFrame({c: np.zeros(len(x)) for c in COLUMNS})
+    df["sites"] = [f"S{i:03d}" for i in range(len(x))]
+    df["Ecoord"], df["Ncoord"] = x * 1000 * np.sin(a), x * 1000 * np.cos(a)
+    df["velocity"], df["azimuth"] = np.abs(v), np.where(v >= 0, AZIMUTH - 90, AZIMUTH + 90)
+    df["erreast"] = df["errnorth"] = err
+    return df
+
+
+def run(v, **kw):
+    kw.setdefault("n_samples", 100)
+    return interseismic.run(table(v), Profile(AZIMUTH, (0.0, 0.0)), kw.pop("search", SEARCH), **kw)
+
+
+def test_the_arctangent_is_the_ported_kernel():
+    """A block step less the back-slip of a vertical patch from the surface to D."""
+    for depth in (10.0, 20.0):
+        patch = green_function(1e-3, depth, 90.0, X)
+        want = locked(X, 1.0, depth) + 0.5 - (X >= 0)
+        assert np.abs(patch - want).max() < 3e-3
+
+
+def test_exact_data_gives_the_model_back():
+    f = fit(profile_data(2.0 + 0.03 * X + locked(X, 30, 15, 1.5)), "locked", SEARCH)
+    assert (f.depth, f.x0) == (15.0, 1.5)
+    assert [f.rate, f.trend, f.offset] == pytest.approx([30, 0.03, 2.0], abs=1e-6)
+    assert f.chi2 == pytest.approx(0, abs=1e-9)
+    assert f.n_parameters == 5 and f.dof == 9 and f.at_edge == ()
+
+
+def test_a_right_lateral_fault_has_a_negative_rate():
+    assert fit(profile_data(locked(X, -20, 15)), "locked", SEARCH).rate == pytest.approx(
+        -20, abs=1e-6
+    )
+
+
+def test_without_the_trend_regional_strain_is_put_into_the_rate():
+    d = profile_data(locked(X, 30, 15) + 0.03 * X)
+    assert fit(d, "locked", SEARCH, trend=False).rate > 1.2 * 30
+    assert fit(d, "locked", SEARCH).rate == pytest.approx(30, abs=1e-6)
+
+
+@pytest.mark.parametrize("where", [90, -100])
+def test_a_distant_second_fault_overstates_the_rate_without_the_trend(where):
+    d = profile_data(locked(X, 30, 20) + locked(X, 10, 15, where))
+    assert fit(d, "locked", SEARCH, trend=False).rate > 1.25 * 30
+
+
+@pytest.mark.parametrize("where", [90, -100])
+def test_the_trend_overcorrects_for_a_distant_second_fault(where):
+    """A second fault is not a straight line: the rate comes out too slow. A known limit."""
+    d = profile_data(locked(X, 30, 20) + locked(X, 10, 15, where))
+    assert fit(d, "locked", SEARCH).rate < 0.95 * 30
+
+
+def test_the_trend_does_not_cure_a_nearby_second_fault():
+    """60 km away the profile bends, and both fits are far too fast. Kept as a known limit."""
+    d = profile_data(locked(X, 30, 20) + locked(X, 8, 15, 60))
+    assert fit(d, "locked", SEARCH).rate > 1.25 * 30
+
+
+def test_the_run_warns_when_the_rate_depends_on_the_trend():
+    v = locked(X, 30, 15)
+    assert not any("regional trend" in w for w in run(v).warnings)
+    assert any("depends on the regional trend" in w for w in run(v + 0.05 * X).warnings)
+
+
+def test_labels_say_interim_and_exploratory():
+    v = locked(X, 30, 15)
+    assert run(v).labels == [INTERIM]
+    assert run(v, trend=False).labels == [INTERIM, EXPLORATORY]
+
+
+def test_a_creeping_fault_is_not_reported_as_locked():
+    r = run(np.where(X >= 0, 15.0, -15.0))
+    assert r.fits["creep"].rate == pytest.approx(30, abs=1e-6)
+    assert (
+        "Use another model: a fault creeping to the surface fits better than a locked one."
+        in r.warnings
+    )
+
+
+def test_no_fault_is_said_to_be_unresolved():
+    assert any("no fault" in w for w in run(1.0 + 0.02 * X).warnings)
+
+
+def test_a_depth_search_short_of_35_km_is_flagged():
+    v = locked(X, 30, 15)
+    short = Search(SEARCH.x0, np.arange(1, 21.0))
+    assert any("10 to 35 km" in w for w in run(v, search=short).warnings)
+    assert not any("10 to 35 km" in w for w in run(v).warnings)
+
+
+def test_a_depth_at_the_end_of_its_search_is_flagged():
+    r = run(locked(X, 30, 30), search=Search(SEARCH.x0, np.arange(1, 21.0)))
+    assert r.fits["locked"].at_edge == ("depth",)
+    assert any("end of its search range" in w for w in r.warnings)
+
+
+def test_bootstrap_is_repeatable_and_brackets_the_truth():
+    rng = np.random.default_rng(1)
+    d = profile_data(locked(X, 30, 15) + rng.normal(0, 0.5, len(X)), err=0.5)
+    a, b = (bootstrap(d, SEARCH, n_samples=300, seed=7) for _ in range(2))
+    pd.testing.assert_frame_equal(a.picks, b.picks)
+    assert len(a.picks) == 300
+    iv = a.intervals()
+    assert iv.loc["rate", "low"] < 30 < iv.loc["rate", "high"]
+
+
+def test_a_batch_fit_equals_a_fit_of_the_repeated_stations():
+    """Resampling is done with weights; it must equal really repeating the rows."""
+    rng = np.random.default_rng(3)
+    d = profile_data(locked(X, 30, 15) + rng.normal(0, 1, len(X)))
+    counts = np.array([2, 0, 1, 1, 3, 0, 1, 1, 0, 2, 1, 1, 0, 1])
+    A = interseismic._design("locked", d.x_km, SEARCH, True)
+    _, chi2 = interseismic._solve(A, d.v_orth[None], (counts / d.err**2)[None])
+    f = fit(d.take(np.repeat(np.arange(len(X)), counts)), "locked", SEARCH)
+    assert chi2.min() == pytest.approx(f.chi2, rel=1e-6)
+
+
+def test_the_error_floor_and_the_reference():
+    df = table(locked(X, 30, 15), err=0.01)
+    d = interseismic.prepare(df, Profile(AZIMUTH, (0.0, 0.0)), reference="S003")
+    assert "S003" not in d.sites and len(d) == len(X) - 1
+    assert (d.err == 0.5).all()
+
+
+@pytest.mark.parametrize("n", [4, 6])
+def test_too_few_stations_are_refused(n):
+    with pytest.raises(ValueError, match="too few"):
+        fit(profile_data(locked(X[:n], 30, 15), X[:n]), "locked", SEARCH)
+
+
+def test_stations_all_on_one_side_cannot_make_a_creep_model():
+    x = np.linspace(20, 150, 10)
+    with pytest.raises(ValueError, match="across the fault"):
+        fit(profile_data(locked(x, 30, 15), x), "creep", SEARCH)
+
+
+def test_bad_tables_are_refused():
+    df = table(locked(X, 30, 15))
+    prof = Profile(AZIMUTH, (0.0, 0.0))
+    with pytest.raises(ValueError, match="more than once: S000"):
+        interseismic.prepare(pd.concat([df, df.iloc[:1]]), prof, reference=None)
+    df.loc[2, "erreast"] = np.nan
+    with pytest.raises(ValueError, match="missing"):
+        interseismic.prepare(df, prof, reference=None)
+
+
+@pytest.mark.parametrize("depth", [[0.0, 5.0], [5.0, 5.0], [], [np.nan]])
+def test_bad_searches_are_refused(depth):
+    with pytest.raises(ValueError):
+        Search(np.array([0.0]), np.array(depth))
+
+
+def test_recovery_shows_a_depth_the_stations_cannot_find():
+    far = np.array([-150, -130, -110, -90, -70, 70, 90, 110, 130, 150.0])
+    truth = fit(profile_data(locked(X, 30, 15)), "locked", SEARCH)
+    poor = interseismic.recovery(profile_data(far * 0, far), truth, SEARCH)
+    good = interseismic.recovery(profile_data(X * 0), truth, SEARCH)
+    width = lambda t: t.loc["depth", "high"] - t.loc["depth", "low"]  # noqa: E731
+    assert width(poor) > width(good)
+
+
+def test_every_default_has_a_source_and_a_usable_search():
+    lo, hi = interseismic.DEPTH_MUST_COVER
+    depth = parse_axis(fault_defaults.DEPTH_SEARCH, "depth")
+    assert depth[0] <= lo and depth[-1] >= hi
+    keys = [s.key for s in fault_defaults.SEGMENTS]
+    assert len(set(keys)) == len(keys)
+    for s in fault_defaults.SEGMENTS:
+        assert Search(parse_axis(s.x0_search, "x0"), depth).covers_depths()
+        for v in (s.azimuth, s.depth, s.rate):
+            if v is not None:
+                assert v.source and v.read in fault_defaults.READ and v.low <= v.default <= v.high
+    assert fault_defaults.as_dict()["label"] == "literature, not fitted"

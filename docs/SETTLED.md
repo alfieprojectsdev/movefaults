@@ -294,6 +294,7 @@ a header position good to ~100 m cannot distinguish a mark from another mark
 | **Snapshot built executables, not just source, before any rebuild** | a failed compile leaves a half-built `EXE_GNU`; restoring source alone leaves nothing runnable. This is what made the 2026-09-02 recovery possible |
 | **A pre-flight test day must be the worst case for the resource under test** | DOY 200 (33 stations) passed and authorised a year that failed on all 359 days; the busiest days carry 41. A guard that picks its own easy sample is not a guard |
 | **Post-processing analyses run on gps3, started from the BSW console; nothing is installed on staff PCs, and MATLAB is not a dependency.** Velocities, the export of model inputs, the 2-D dislocation bootstrap and inversion, and later the MCMC inversion run as jobs on gps3, submitted from pages of the one BSW console and queued through the run worker (`run_worker.py`, `run_queue.py`) like a Bernese run. Compiled C or Fortran kernels are fine. The maintainer's decision, 2026-11-13. **Supersedes the 2026-11-11 position** that modelling stays a command-line or notebook step outside the console (session log §43) | Two of 11-11's three reasons no longer hold. The bootstrap that takes about 1.5 hours an iteration in MATLAB takes 0.04 s on gps3 (session log §42), so it does not compete with the BPE; and running on gps3 removes installing anything on staff PCs. The third, that fault geometry and parameter ranges need scientific judgement, is answered by documented defaults with their sources (§6), not by keeping analyses out of the console. VADASE stays separate (Grafana over TimescaleDB), for failure domains, not screens |
+| **INTERIM, until the team reviews it in January 2027: how the console models a fault.** (1) Literature fault values are editable defaults, each with its source, shown as "literature, not fitted" (`modeling/fault_defaults.py`, from `fault_model_priors.md`). (2) The method is a grid search with a bootstrap for the uncertainty; MCMC comes later, after its acceptance test is fixed. (3) The fit has a regional trend term; without it a result is labelled "single-segment, exploratory". (4) The locking depth search covers at least 10 to 35 km. (5) The Model page and every result say "interim, pending team review". The maintainer's decision, 2026-12-23 | Modelling can start before the review without passing for a settled method. The trend is there because a single-fault fit puts regional strain into the rate: with a second fault 90 to 100 km away the fitted rate is 18 to 30% too fast (`tests/test_interseismic.py`). **It is not a cure.** It is exact only for strain spread evenly along the profile. In the same tests it leaves the rate 8 to 34% too slow, and with a second fault 60 km away 6 to 45% too fast. So each run fits both ways and warns when the rates differ by more than a fifth |
 
 ---
 
@@ -672,10 +673,10 @@ worked on:
   use without a geologist on hand: fault trace, dip, locking depth, width and block rate per
   segment, with the published source for each. Widening the grid alone is not the answer:
   87–97% of Southern Leyte's picks already sit on the grid's edge, and depth, width and
-  slip trade off against each other with about a dozen stations. Literature defaults per
-  segment, with sources and how far each was checked, are in
-  `project_documentation/fault_model_priors.md` (2026-11-13). Open until a geologist
-  signs that page off once.
+  slip trade off against each other with about a dozen stations. **Interim answer since
+  2026-12-23 (§3):** the literature values in
+  `project_documentation/fault_model_priors.md`, as editable defaults shown as "literature,
+  not fitted". Open until the team reviews them in January 2027.
 
 - **GitHub Actions is ENABLED and still runs nothing: the account is
   billing-locked.** Enabled 2026-09-24 (it had been disabled repo-wide since
@@ -761,10 +762,10 @@ worked on:
   marked `synced`. Cheapest check: is the deployment still pointed at the same
   Neon DB as 2026-08-20, when the password was rotated?
 - **The stage-1 `.exe`s are unverified** as builds of the Python we hold.
-- **Which of three inversion methods** — grid search, bootstrap, MCMC — is the
-  one to port. (PR #139, finding 5.) A recommendation exists,
-  `inversion_method_decision.md`, marked *awaiting sign-off*: the choice is
-  PHIVOLCS'. The grid search is already ported (`modeling/inversion.py`).
+- **Which of three inversion methods** — grid search, bootstrap, MCMC — PHIVOLCS
+  adopts for good. (PR #139, finding 5.) **Interim answer since 2026-12-23 (§3):**
+  grid search with a bootstrap, MCMC later. `inversion_method_decision.md` holds the
+  evidence. Open until the team meets in January 2027.
 - **The network size at which cluster partitioning becomes necessary.** GSI
   partitioned at ~1,240 and never states a threshold. Until it is known, "~107
   is well below 1,240" is an argument from distance, not from a limit. Lead:

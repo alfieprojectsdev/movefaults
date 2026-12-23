@@ -149,8 +149,10 @@ automatically.
     outcome.
   - **Convert:** upload, then each output day with its checks, then Accept or
     Reject per day.
-  - **Model:** after `fault_model_priors.md` is signed off. Until then the
-    page takes no defaults, and every value must be entered.
+  - **Model:** marked "interim, pending team review" (`docs/SETTLED.md`
+    section 3, 2026-12-23). It offers the literature values of
+    `modeling/fault_defaults.py` as editable defaults, each with its source and
+    "literature, not fitted", and runs `modeling/interseismic.py`.
 - **Gate:** the same `BSW_CONSOLE_ACTIONS` and operators gate as the run
   buttons. The console also checks that the analysis worker is running, as
   it does for the BPE worker.
@@ -165,8 +167,8 @@ automatically.
    made-up raw file and a fake `rinex-convert`.
 3. **Console API and Jobs page,** then the **Convert page.** reese-move can
    build both pages against a mock API, once the API in this note is agreed.
-4. **The modelling kinds and the Model page,** when the priors are signed
-   off.
+4. **The modelling kinds and the Model page.** The fit and its defaults are
+   built; the worker's kinds and the page are next.
 
 Before step 2, `rinex-convert` needs the fixes found by the 2026-12-08
 comparison with the team's RINEX:
