@@ -113,7 +113,7 @@ class Fit:
     n: int
     n_parameters: int  # the linear terms, and each searched axis with more than one value
     residuals: np.ndarray  # mm/yr, observed minus modelled
-    at_edge: tuple[str, ...]  # searched axes whose best value is the first or last
+    at_edge: tuple[str, ...]  # searched axes whose best values reach the first or last
 
     @property
     def dof(self) -> int:
@@ -222,6 +222,26 @@ def _solve(A: np.ndarray, d: np.ndarray, w: np.ndarray) -> tuple[np.ndarray, np.
     return m, np.where(ok, np.maximum(chi2, 0.0), np.inf)
 
 
+def _tied(chi2: np.ndarray) -> np.ndarray:
+    """Which nodes fit as well as the best one, for each row of (batch, nodes)."""
+    low = chi2.min(axis=1, keepdims=True)
+    return np.asarray(chi2 <= low + 1e-9 * (1.0 + low))
+
+
+def _best(chi2: np.ndarray, rng: np.random.Generator | None = None) -> np.ndarray:
+    """The grid node with the smallest chi-square, for each row of (batch, nodes).
+
+    A creeping fault fits equally well anywhere between two neighbouring stations, so
+    nodes tie. Taking the first would always report the low end, and give resamples
+    that agree on it a falsely narrow interval. With `rng` a tied node is drawn at
+    random, so the resamples spread over the gap; without it the middle one is taken.
+    """
+    tied = _tied(chi2)
+    count = tied.sum(axis=1)
+    nth = (count - 1) // 2 if rng is None else rng.integers(count)
+    return np.asarray(np.argmax(np.cumsum(tied, axis=1) > nth[:, None], axis=1))
+
+
 def _n_parameters(model: Model, search: Search, trend: bool) -> int:
     n = 1 + int(trend)
     if model != "none":
@@ -247,10 +267,13 @@ def fit(data: ProfileData, model: Model, search: Search, *, trend: bool = True) 
         raise ValueError(
             f"these stations can't constrain the {model} model: none of them lies across the fault"
         )
-    k = int(np.argmin(chi2[0]))
+    k = int(_best(chi2)[0])
     terms = m[0, k]
     x0, depth = (a[k] for a in _nodes(model, search))
     residuals = data.v_orth - A[k] @ terms
+    at_edge = _edges(model, search, x0, depth)
+    if model == "creep" and len(search.x0) > 1 and _tied(chi2)[0, [0, -1]].any():
+        at_edge = ("x0",)  # the positions that fit equally well reach an end of the search
     return Fit(
         model=model, trend_fitted=trend, offset=float(terms[0]), trend=float(terms[1]) if trend else 0.0,
         rate=None if model == "none" else float(terms[-1]),
@@ -258,7 +281,7 @@ def fit(data: ProfileData, model: Model, search: Search, *, trend: bool = True) 
         depth=float(depth) if model == "locked" else None,
         # From the residuals: the expanded form loses digits when the fit is close.
         chi2=float(np.sum((residuals / data.err) ** 2)), n=len(data), n_parameters=p,
-        residuals=residuals, at_edge=_edges(model, search, x0, depth),
+        residuals=residuals, at_edge=at_edge,
     )  # fmt: skip
 
 
@@ -318,7 +341,7 @@ def bootstrap(
             good = np.isfinite(chi2).any(1)
             redrawn += int((~good).sum())
             m, chi2 = m[good], chi2[good]
-            k = np.argmin(chi2, axis=1)
+            k = _best(chi2, rng if model == "creep" else None)
             t = m[np.arange(len(k)), k]
             slope = t[:, 1] if trend else np.zeros(len(k))
             rows.append(np.column_stack([t[:, -1], depth[k], x0[k], t[:, 0], slope]))
@@ -355,7 +378,7 @@ def recovery(
     for i in range(0, n_samples, _CHUNK):
         b = d[i : i + _CHUNK]
         m, chi2 = _solve(A, b, np.broadcast_to(1.0 / data.err**2, b.shape))
-        k = np.argmin(chi2, axis=1)
+        k = _best(chi2, rng if truth.model == "creep" else None)
         out.append(np.column_stack([m[np.arange(len(k)), k, -1], depth[k], x0[k]]))
     q = np.quantile(np.vstack(out), [0.025, 0.5, 0.975], axis=0)
     table = pd.DataFrame(
@@ -428,8 +451,8 @@ def _warnings(
             out.append(f"Use another model: {text} fits better than a locked one.")
             if fits[other].at_edge:  # type: ignore[index]
                 out.append(
-                    f"The best position of the creeping fault, {fits[other].x0:g} km, "  # type: ignore[index]
-                    "is at the end of its search range."
+                    f"The best positions of the creeping fault, around {fits[other].x0:g} km, "  # type: ignore[index]
+                    "reach the end of its search range."
                 )
         elif gain < 4.0:
             out.append(

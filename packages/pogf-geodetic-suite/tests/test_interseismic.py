@@ -116,7 +116,17 @@ def test_a_creeping_fault_gets_its_own_uncertainty():
     creep = r.creep_bootstrap.intervals()
     assert creep.loc["rate", "low"] < 30 < creep.loc["rate", "high"]
     assert "depth" not in creep.index
-    assert any("position of the creeping fault, -5 km" in w for w in r.warnings)
+    assert any("positions of the creeping fault, around -4.5 km" in w for w in r.warnings)
+
+
+def test_a_creeping_fault_between_two_stations_is_not_pinned_to_one_position():
+    """Every position between two stations fits the same, so none may look certain."""
+    x = np.array([-60, -45, -30, -20, -10, 10, 20, 30, 45, 60.0])
+    data = profile_data(np.where(x >= 0, 15.0, -15.0), x)
+    f = fit(data, "creep", SEARCH)
+    assert f.x0 == 0.0 and f.at_edge == ("x0",)
+    spread = bootstrap(data, SEARCH, model="creep", n_samples=200).intervals().loc["x0"]
+    assert spread["low"] < -4 and spread["high"] > 4
 
 
 def test_no_fault_is_said_to_be_unresolved():
