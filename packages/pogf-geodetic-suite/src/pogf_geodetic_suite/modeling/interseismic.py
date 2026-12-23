@@ -56,7 +56,7 @@ from typing import Any, Literal
 import numpy as np
 import pandas as pd
 
-from .profile2d import Profile, ProfileData, drop_reference, project
+from .profile2d import Profile, ProfileData, project
 
 Model = Literal["none", "creep", "locked"]
 MODELS: tuple[Model, ...] = ("none", "creep", "locked")
@@ -141,13 +141,20 @@ def prepare(
     """Velocities on the profile, errors propagated and floored, reference removed.
 
     The reference station's velocity is zero by definition, not a measurement. The
-    offset term takes up whatever it really does.
+    offset term takes up whatever it really does. It may lie outside the profile's
+    band; a name that isn't in the table is refused.
     """
     if not (math.isfinite(sigma_floor) and sigma_floor > 0):
         raise ValueError("the error floor must be above 0")
-    data = project(df, profile, sigma="propagated")
     if reference:
-        data = drop_reference(data, drop="reference", reference=reference)
+        is_reference = df["sites"].astype(str).str.strip() == reference.strip()
+        if not is_reference.any():
+            raise ValueError(f"the reference {reference} is not in the velocity table")
+        df = df[~is_reference]
+    # Before projecting: a station without a position is in no band, so it would just vanish.
+    if not np.isfinite(df[["Ecoord", "Ncoord"]].to_numpy(float)).all():
+        raise ValueError("the velocity table has a missing or non-numeric coordinate")
+    data = project(df, profile, sigma="propagated")
     if not (
         np.isfinite(data.v_orth).all()
         and np.isfinite(data.err).all()
@@ -158,6 +165,12 @@ def prepare(
     names, counts = np.unique(sites, return_counts=True)
     if (counts > 1).any():
         raise ValueError(f"stations listed more than once: {', '.join(names[counts > 1])}")
+    # The floor would turn "no error given" into a precise measurement.
+    if (data.err <= 0).any():
+        raise ValueError(
+            f"stations with no velocity error: {', '.join(sites[data.err <= 0])}. "
+            "If one is the reference station, name it as the reference"
+        )
     return ProfileData(sites, data.x_km, data.v_orth, np.maximum(data.err, sigma_floor))
 
 
@@ -260,7 +273,7 @@ def _edges(model: Model, search: Search, x0: float, depth: float) -> tuple[str, 
 
 @dataclass
 class Bootstrap:
-    """The locked model refitted to resampled stations."""
+    """One model refitted to resampled stations."""
 
     picks: pd.DataFrame  # one row per resample: rate, depth, x0, offset, trend
     redrawn: int  # draws set aside because they couldn't constrain the model
@@ -366,6 +379,8 @@ class Result:
     labels: list[str]
     warnings: list[str]
     settings: dict[str, Any] = field(default_factory=dict)
+    # The creep model's own uncertainty: `bootstrap` and `recovery` are the locked model's.
+    creep_bootstrap: Bootstrap | None = None
 
 
 def run(
@@ -380,6 +395,7 @@ def run(
     except ValueError:  # one station too few for the extra term
         other = None
     boot = bootstrap(data, search, trend=trend, n_samples=n_samples, seed=seed)
+    creep_boot = bootstrap(data, search, trend=trend, model="creep", n_samples=n_samples, seed=seed)
     recovered = recovery(data, fits["locked"], search, seed=seed)
     labels = [INTERIM] + ([] if trend else [EXPLORATORY])
     settings = {
@@ -389,7 +405,7 @@ def run(
         "velocities_sha256": hashlib.sha256(df.to_csv(index=False).encode()).hexdigest(),
     }  # fmt: skip
     warnings = _warnings(data, fits, other, boot, search)
-    return Result(data, fits, other, boot, recovered, labels, warnings, settings)
+    return Result(data, fits, other, boot, recovered, labels, warnings, settings, creep_boot)
 
 
 def _warnings(
@@ -410,6 +426,11 @@ def _warnings(
         gain = (fits[other].chi2 - locked.chi2) / scale  # type: ignore[index]
         if gain <= -4.0:
             out.append(f"Use another model: {text} fits better than a locked one.")
+            if fits[other].at_edge:  # type: ignore[index]
+                out.append(
+                    f"The best position of the creeping fault, {fits[other].x0:g} km, "  # type: ignore[index]
+                    "is at the end of its search range."
+                )
         elif gain < 4.0:
             out.append(
                 f"The locked fault fits no better than {text}, so its depth and rate aren't resolved."

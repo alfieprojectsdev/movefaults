@@ -108,6 +108,17 @@ def test_a_creeping_fault_is_not_reported_as_locked():
     )
 
 
+def test_a_creeping_fault_gets_its_own_uncertainty():
+    """The locked model's interval misses the true rate here, so it can't stand in."""
+    noise = np.random.default_rng(2).normal(0, 0.5, len(X))
+    r = run(np.where(X >= -8, 15.0, -15.0) + noise)
+    assert r.bootstrap.intervals().loc["rate", "low"] > 30
+    creep = r.creep_bootstrap.intervals()
+    assert creep.loc["rate", "low"] < 30 < creep.loc["rate", "high"]
+    assert "depth" not in creep.index
+    assert any("position of the creeping fault, -5 km" in w for w in r.warnings)
+
+
 def test_no_fault_is_said_to_be_unresolved():
     assert any("no fault" in w for w in run(1.0 + 0.02 * X).warnings)
 
@@ -151,6 +162,32 @@ def test_the_error_floor_and_the_reference():
     d = interseismic.prepare(df, Profile(AZIMUTH, (0.0, 0.0)), reference="S003")
     assert "S003" not in d.sites and len(d) == len(X) - 1
     assert (d.err == 0.5).all()
+
+
+def test_a_reference_outside_the_band_is_accepted_and_a_wrong_name_is_not():
+    df = table(locked(X, 30, 15))
+    df.loc[3, ["Ecoord", "Ncoord"]] = [9e6, 9e6]
+    prof = Profile(AZIMUTH, (0.0, 0.0))
+    assert len(interseismic.prepare(df, prof, reference="S003")) == len(X) - 1
+    with pytest.raises(ValueError, match="S999 is not in the velocity table"):
+        interseismic.prepare(df, prof, reference="S999")
+
+
+def test_an_unnamed_reference_station_is_not_fitted_as_a_measurement():
+    df = table(locked(X, 30, 15))
+    df.loc[6, ["velocity", "erreast", "errnorth"]] = 0.0
+    prof = Profile(AZIMUTH, (0.0, 0.0))
+    with pytest.raises(ValueError, match="no velocity error: S006"):
+        interseismic.prepare(df, prof, reference=None)
+    assert len(interseismic.prepare(df, prof, reference="S006")) == len(X) - 1
+
+
+@pytest.mark.parametrize("column", ["Ecoord", "Ncoord"])
+def test_a_station_without_a_position_is_refused_not_dropped(column):
+    df = table(locked(X, 30, 15))
+    df.loc[2, column] = np.nan
+    with pytest.raises(ValueError, match="coordinate"):
+        interseismic.prepare(df, Profile(AZIMUTH, (0.0, 0.0)), reference=None)
 
 
 @pytest.mark.parametrize("n", [4, 6])
