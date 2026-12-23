@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# deploy_bsw_console_gps3.sh -- step 3 of 3: serve the console from main, and
-# switch its run buttons on only when steps 1 and 2 are in place.
+# deploy_bsw_console_gps3.sh -- step 3 of 3: serve the console from main, name
+# who may reserve gps3, and switch its run buttons on only when asked to and
+# steps 1 and 2 are in place.
 #
 #   step 1  install_bernese_worker_gps3.sh     the run worker as a service
 #   step 2  setup_bsw_console_login_gps3.sh    Caddy login in front of the console
@@ -10,7 +11,18 @@
 # with the buttons off, and step 2 changes that unit. Then step 2, then this again.
 #
 # Run:   sudo bash /home/gps3/repos/movefaults_clean/scripts/sudo/deploy_bsw_console_gps3.sh \
-#            --operators AB,CD [--ts-reference CODE] > ~/bsw_console_deploy.log 2>&1
+#            [--operators AB,CD] [--maintainer AB] [--actions on] [--ts-reference CODE] \
+#            > ~/bsw_console_deploy.log 2>&1
+#   --operators   who may reserve gps3 on the run board, and, with --actions on,
+#                 press the run buttons. Without it the unit's current list is
+#                 kept; --operators none removes everyone.
+#   --maintainer  the one user, besides its owner, who may change or withdraw a
+#                 reservation. Without it the unit's current one is kept;
+#                 --maintainer none removes it.
+#   --actions on  switch on the run buttons and the Convert page, which follows the
+#                 same setting (see 5. below). Without it they are off after every
+#                 deploy, whatever they were before: switching them on is a decision
+#                 made each time, never carried over.
 #   The Time series page reads each campaign year's own <V_RESULT>/STA (#343);
 #   --ts-crd-dir is accepted for old command lines and ignored.
 #   The reference station is chosen on the Time series page (#337); --ts-reference
@@ -32,10 +44,13 @@
 #   4. Rewrites the console's unit to run from mf_run, with the worker's queue,
 #      the equipment report and, if given, the time-series inputs. The old
 #      unit is kept as .pre-deploy-<time>.
-#   5. Switches the buttons on (BSW_CONSOLE_ACTIONS=on, BSW_CONSOLE_OPERATORS)
-#      ONLY IF the worker service is active, Caddy is active, the console
-#      listens on 127.0.0.1 only and trusts only 127.0.0.1, and --operators is
-#      given. Otherwise they stay off and the log says which check failed.
+#   5. Writes the operators (BSW_CONSOLE_OPERATORS) and the maintainer
+#      (BSW_CONSOLE_MAINTAINER) whether the buttons are on or off: with them off,
+#      the operators can still reserve gps3. Switches the buttons on
+#      (BSW_CONSOLE_ACTIONS=on) ONLY IF --actions on is given, the worker service
+#      is active, Caddy is active, the console listens on 127.0.0.1 only and
+#      trusts only 127.0.0.1, and there are operators. Otherwise they stay off
+#      and the log says which check failed.
 #
 # Note: the console believes X-Remote-User from 127.0.0.1, which is where
 # Caddy connects from. A shell user on gps3 could therefore name any operator
@@ -65,10 +80,17 @@ if [ "${1:-}" = "--undo" ]; then
   exit 0
 fi
 
-OPERATORS="" TS_REF=""
+OPERATORS="" MAINTAINER="" WANT_ACTIONS=off TS_REF=""
 while [ $# -gt 0 ]; do
+  # An empty value (an unset variable, say) would otherwise read as "not given" and
+  # keep the current people.
+  case "$1" in --operators|--maintainer)
+    [ -n "${2:-}" ] || { echo "FATAL: $1 needs a value; $1 none clears it" >&2; exit 1; } ;;
+  esac
   case "$1" in
     --operators) OPERATORS=$2; shift 2 ;;
+    --maintainer) MAINTAINER=$2; shift 2 ;;
+    --actions) WANT_ACTIONS=$2; shift 2 ;;
     --ts-crd-dir) echo "   note: --ts-crd-dir is ignored; the page reads each campaign year's own STA"; shift 2 ;;
     --ts-reference) TS_REF=$(echo "$2" | tr a-z A-Z); shift 2 ;;
     *) echo "FATAL: unknown argument $1" >&2; exit 1 ;;
@@ -76,6 +98,10 @@ while [ $# -gt 0 ]; do
 done
 [[ -z "$OPERATORS" || "$OPERATORS" =~ ^[A-Za-z0-9._-]+(,[A-Za-z0-9._-]+)*$ ]] \
   || { echo "FATAL: --operators takes bare usernames, comma-separated" >&2; exit 1; }
+[[ -z "$MAINTAINER" || "$MAINTAINER" =~ ^[A-Za-z0-9._-]+$ ]] \
+  || { echo "FATAL: --maintainer takes one bare username" >&2; exit 1; }
+[[ "$WANT_ACTIONS" = on || "$WANT_ACTIONS" = off ]] \
+  || { echo "FATAL: --actions takes on or off" >&2; exit 1; }
 
 echo "== 1. nothing running"
 if pgrep -f 'startBPE|RUNBPE|sessions_pcs.pl' >/dev/null; then
@@ -130,24 +156,31 @@ else
   echo "   WARNING: equipment report not refreshed; the page keeps the last one, if any"
 fi
 
-echo "== 4. may the buttons go on?"
-why=()
-systemctl is-active -q bernese-worker || why+=("the bernese-worker service is not active (step 1)")
-systemctl is-active -q caddy || why+=("Caddy is not active (step 2)")
-grep -qs '^Environment=BSW_CONSOLE_HOST=127.0.0.1$' "$UNIT" || why+=("the console does not listen on 127.0.0.1 only (step 2)")
-grep -qs '^Environment=BSW_CONSOLE_TRUSTED_PROXIES=127.0.0.1$' "$UNIT" || why+=("the console does not trust only 127.0.0.1 (step 2)")
-[ -n "$OPERATORS" ] || why+=("no --operators given")
-if [ ${#why[@]} -eq 0 ]; then ACTIONS=on; echo "   yes: operators $OPERATORS"
-else ACTIONS=off; printf '   no, they stay off: %s\n' "${why[@]}"; fi
-
 # No unit yet (a new machine): 127.0.0.1, with no proxy trusted, so nobody can act.
 host=127.0.0.1 proxies=""
 if [ -f "$UNIT" ]; then
   host=$(sed -n 's/^Environment=BSW_CONSOLE_HOST=//p' "$UNIT"); host=${host:-127.0.0.1}
   proxies=$(sed -n 's/^Environment=BSW_CONSOLE_TRUSTED_PROXIES=//p' "$UNIT")
   [ -n "$TS_REF" ] || TS_REF=$(sed -n 's/^Environment=BSW_CONSOLE_TS_REFERENCE=//p' "$UNIT")
-  cp "$UNIT" "$UNIT.pre-deploy-$(date +%Y%m%d-%H%M%S)"
+  [ -n "$OPERATORS" ] || OPERATORS=$(sed -n 's/^Environment=BSW_CONSOLE_OPERATORS=//p' "$UNIT")
+  [ -n "$MAINTAINER" ] || MAINTAINER=$(sed -n 's/^Environment=BSW_CONSOLE_MAINTAINER=//p' "$UNIT")
 fi
+[ "$OPERATORS" = none ] && OPERATORS=""
+[ "$MAINTAINER" = none ] && MAINTAINER=""
+echo "   operators (may reserve): ${OPERATORS:-none}; maintainer: ${MAINTAINER:-none}"
+
+echo "== 4. may the buttons go on?"
+why=()
+[ "$WANT_ACTIONS" = on ] || why+=("--actions on not given")
+systemctl is-active -q bernese-worker || why+=("the bernese-worker service is not active (step 1)")
+systemctl is-active -q caddy || why+=("Caddy is not active (step 2)")
+grep -qs '^Environment=BSW_CONSOLE_HOST=127.0.0.1$' "$UNIT" || why+=("the console does not listen on 127.0.0.1 only (step 2)")
+grep -qs '^Environment=BSW_CONSOLE_TRUSTED_PROXIES=127.0.0.1$' "$UNIT" || why+=("the console does not trust only 127.0.0.1 (step 2)")
+[ -n "$OPERATORS" ] || why+=("no operators: give --operators")
+if [ ${#why[@]} -eq 0 ]; then ACTIONS=on; echo "   yes: operators $OPERATORS"
+else ACTIONS=off; printf '   no, they stay off: %s\n' "${why[@]}"; fi
+
+[ -f "$UNIT" ] && cp "$UNIT" "$UNIT.pre-deploy-$(date +%Y%m%d-%H%M%S)"
 {
   echo "[Unit]"
   echo "Description=BSW 5.4 processing console (from the production checkout)"
@@ -166,10 +199,9 @@ fi
   echo "Environment=BSW_CONSOLE_EQUIPMENT_REPORT=$REPORT"
   echo "Environment=BSW_CONSOLE_TS_OFFSETS=$OFFSETS"
   [ -n "$TS_REF" ] && echo "Environment=BSW_CONSOLE_TS_REFERENCE=$TS_REF"
-  if [ "$ACTIONS" = on ]; then
-    echo "Environment=BSW_CONSOLE_ACTIONS=on"
-    echo "Environment=BSW_CONSOLE_OPERATORS=$OPERATORS"
-  fi
+  [ -n "$OPERATORS" ] && echo "Environment=BSW_CONSOLE_OPERATORS=$OPERATORS"
+  [ -n "$MAINTAINER" ] && echo "Environment=BSW_CONSOLE_MAINTAINER=$MAINTAINER"
+  [ "$ACTIONS" = on ] && echo "Environment=BSW_CONSOLE_ACTIONS=on"
   echo "ExecStart=$RUN/.venv/bin/bsw-console"
   echo "Restart=on-failure"
   echo "RestartSec=10"
