@@ -9,7 +9,7 @@ ALCO,"Alcoy Municipal Hall, Alcoy, Cebu",continuous,active,9.7087797,123.5076502
 ANTP,"Bagong Nayon Barangay Hall, Antipolo, Rizal",continuous,under_maintenance,14.6259600,121.1684100,Antipolo,Rizal,CALABARZON (IV-A),Government,IESAS Luzon,PHIVOLCS,,,2026-04-22,RP-Taiwan Project,IESAS,2013 (?),phivolcs_inventory
 AROY,"MDRRM Office, Aroroy, Masbate",continuous,active,12.5117133,123.3986397,Aroroy,Masbate,Bicol Region (V),Government,NCKU Masbate,PHIVOLCS,,,2026-01-28,RP-Taiwan Project,NCKU,2015 (?),phivolcs_inventory
 ATIM,"Atimonan Old Municipal Hall Compound, Atimonan, Quezon",continuous,active,13.9961616,121.9122135,Atimonan,Quezon,CALABARZON (IV-A),Government,IESAS Luzon,PHIVOLCS,,,2026-04-14,RP-Taiwan Project,IESAS,2013 (?),phivolcs_inventory
-AURA,"DepED School Division of Aurora, San Luis, Baler, Aurora",continuous,active,15.7470585,121.5323561,Baler,Aurora,Central Luzon (III),Government,IESAS Luzon,PHIVOLCS,,,2026-04-20,RP-Taiwan Project,IESAS,2012 (?),phivolcs_inventory
+AURA,"DepED School Division of Aurora, San Luis, Baler, Aurora",continuous,active,15.7470585,121.5323561,San Luis,Aurora,Central Luzon (III),Government,IESAS Luzon,PHIVOLCS,,,2026-04-20,RP-Taiwan Project,IESAS,2012 (?),phivolcs_inventory
 BACO,"Baco Municipal Hall, Baco, Oriental Mindoro",continuous,active,13.3593457,121.0967180,Baco,Oriental Mindoro,MIMAROPA Region,Government,NCKU Mindoro,PHIVOLCS,,,,RP-Taiwan Project,NCKU,2010 (?),phivolcs_inventory
 BALA,"Office of the Prov'l Agriculturist, Provincial Capitol, Balanga City, Bataan",continuous,active,14.6748317,120.5303655,Balanga City,Bataan,Central Luzon (III),Government,IESAS Luzon,PHIVOLCS,,,2026-04-17,RP-Taiwan Project,IESAS,2013 (?),phivolcs_inventory
 BALU,"Children's Multi-purpose Center, Balud, Masbate",continuous,under_maintenance,12.0391613,123.1921800,Balud,Masbate,Bicol Region (V),Government,NCKU Masbate,PHIVOLCS,,,,RP-Taiwan Project,NCKU,2015 (?),phivolcs_inventory
@@ -53,7 +53,7 @@ GUNG,"Guinayangan Seismic Station, Guinayangan, Quezon",continuous,active,13.906
 HINU,"Southern Leyte State University - Hinunangan Campus, Hinunangan, Southern Leyte",continuous,active,10.4030417,125.1868111,Hinunangan,Southern Leyte,Eastern Visayas (VIII),University,NCKU Leyte,PHIVOLCS,,,2026-02-03,RP-Taiwan Project,NCKU,2017,phivolcs_inventory
 IBAZ,"Estrada Building, Zone 6, Iba, Zambales",continuous,active,15.3218358,119.9850959,Iba,Zambales,Central Luzon (III),Government,IESAS Luzon,PHIVOLCS,,,2026-06-08,RP-Taiwan Project,IESAS,2012 (?),phivolcs_inventory
 INFA,"Infanta Municipal Hall, Infanta, Quezon",continuous,active,14.7464619,121.6487310,Infanta,Quezon,CALABARZON (IV-A),Government,IESAS Luzon,PHIVOLCS,,,2026-04-18,RP-Taiwan Project,IESAS,2013 (?),phivolcs_inventory
-INOP,"Inopacan Fire Station, Inopacan, Leyte",continuous,active,10.5019750,124.7398778,Inopocan,Leyte,Eastern Visayas (VIII),Government,NCKU Leyte,PHIVOLCS,2018-02-07,,2026-02-03,RP-Taiwan Project,NCKU,"February 7, 2018",phivolcs_inventory
+INOP,"Inopacan Fire Station, Inopacan, Leyte",continuous,active,10.5019750,124.7398778,Inopacan,Leyte,Eastern Visayas (VIII),Government,NCKU Leyte,PHIVOLCS,2018-02-07,,2026-02-03,RP-Taiwan Project,NCKU,"February 7, 2018",phivolcs_inventory
 ISAB,"Isabel Municipal Hall, Isabel, Leyte",continuous,active,10.9266385,124.4346219,Isabel,Leyte,Eastern Visayas (VIII),Government,NCKU Leyte,PHIVOLCS,,,2026-02-02,RP-Taiwan Project,NCKU,2014 (?),phivolcs_inventory
 JARO,"Office of the MDRRM, Jaro, Leyte",continuous,active,11.1900278,124.7827611,Jaro,Leyte,Eastern Visayas (VIII),Government,NCKU Leyte,PHIVOLCS,,,2026-02-02,RP-Taiwan Project,NCKU,2013 (?),phivolcs_inventory
 LABO,"Labo Municipal Hall, Labo, Camarines Norte",continuous,decommissioned,14.1541714,122.8301474,Labo,Camarines Norte,Bicol Region (V),,IESAS Luzon,PHIVOLCS,,,2026-04-15,RP-Taiwan Project,IESAS,2013 (?),phivolcs_inventory
@@ -83,7 +83,7 @@ MSBT,"Masbate Provincial Health Office, Masbate City, Masbate",continuous,active
 MUNZ,"Philippine Carabao Center, Science City of Muñoz, Muñoz, Nueva Ecija",continuous,active,15.7441984,120.9430044,Muñoz,Nueva Ecija,Central Luzon (III),DA-PCC,IESAS Luzon,PHIVOLCS,,,2026-04-18,RP-Taiwan Project,IESAS,2012 (?),phivolcs_inventory
 NAST,"Science Heritage Building, Taguig City, Metro Manila",continuous,active,14.4903750,121.0505010,Taguig City,Metro Manila,National Capital Region (NCR),DOST,VFS Single Frequency,PHIVOLCS,,,2026-01-07,RP-Taiwan Project,NCKU,2016,phivolcs_inventory
 NAUJ,"Bahay Tuklasan Conference Hall, Naujan, Oriental Mindoro",continuous,active,13.3194151,121.3006950,Naujan,Oriental Mindoro,MIMAROPA Region,Government,NCKU Mindoro,PHIVOLCS,,,2026-01-28,RP-Taiwan Project,NCKU,2010,phivolcs_inventory
-NCPC,"North Cotabato Provincial Capitol, Matalam, North Cotabato",continuous,active,7.0625090,124.9682730,Matalam,Cotabato,SOCCSKSARGEN (XII),Government,PHIVOLCS,PHIVOLCS,2021-09-17,,2026-07-29,,,"September 13-17, 2021",phivolcs_inventory
+NCPC,"North Cotabato Provincial Capitol, Kidapawan City, North Cotabato",continuous,active,7.0625090,124.9682730,Kidapawan City,Cotabato,SOCCSKSARGEN (XII),Government,PHIVOLCS,PHIVOLCS,2021-09-17,,2026-07-29,,,"September 13-17, 2021",phivolcs_inventory
 ORAS,"Oras Municipal Hall, Oras, Eastern Samar",continuous,active,12.1408720,125.4402220,Oras,Eastern Samar,Eastern Visayas (VIII),Government,NCKU Samar,PHIVOLCS,,,2026-02-03,RP-Taiwan Project,NCKU,2018 (?),phivolcs_inventory
 ORMO,"Ormoc Rescue Forward Base/Community Evacuation Center, Ormoc City, Leyte",continuous,active,11.0127889,124.6030194,Ormoc City,Leyte,Eastern Visayas (VIII),Government,NCKU Leyte,PHIVOLCS,,,2026-06-02,RP-Taiwan Project,NCKU,2017,phivolcs_inventory
 PAGP,"Pagudpud Municipal Hall, Pagudpud, Ilocos Norte",continuous,,,,,,,,,PHIVOLCS,,,,,,2013 (?),phivolcs_inventory
@@ -105,7 +105,7 @@ PRJ4,"Project 4 Health Center, P.Tuazon, Cubao, Quezon City, Metro Manila",conti
 PTBN,"Pantabangan Town Hall, Pantabangan, Nueva Ecija",continuous,,,,,,,,,PHIVOLCS,,,,,,2012 (?),phivolcs_inventory
 PUER,"Puerto Galera Parish, Puerto Galera, Oriental Mindoro",continuous,,,,,,,,,PHIVOLCS,,,,,,2010 (?),phivolcs_inventory
 RCSS,"RCP Roxas City Seismic Station, Milibili, Roxas City, Capiz",continuous,,,,,,,,,PHIVOLCS,,,,,,"August 3, 2017",phivolcs_inventory
-RGMH,"Rodriguez Municipal Hall, Rodriquez, Rizal",continuous,,,,,,,,,PHIVOLCS,,,,,,"July 5, 2016",phivolcs_inventory
+RGMH,"Rodriguez Municipal Hall, Rodriguez, Rizal",continuous,,,,,,,,,PHIVOLCS,,,,,,"July 5, 2016",phivolcs_inventory
 ROXA,"Roxas City Port/Phil. Ports Authority, Dangay Port, Roxas, Oriental Mindoro",continuous,,,,,,,,,PHIVOLCS,,,,,,2010,phivolcs_inventory
 SABL,"Sablayan Municipal Hall, Sablayan, Occidental Mindoro",continuous,,,,,,,,,PHIVOLCS,,,,,,2010 (?),phivolcs_inventory
 SAPN,"Sapang Bato Barangay Hall, Angeles City, Pampanga",continuous,,,,,,,,,PHIVOLCS,,,,,,"May 12, 2017",phivolcs_inventory
