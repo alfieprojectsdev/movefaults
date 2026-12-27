@@ -130,9 +130,12 @@ def test_short_day_is_measured_at_the_days_own_interval():
     assert rr.short_day(_day([0])) is None
 
 
-def test_short_day_with_two_tags_for_each_epoch():
+@pytest.mark.parametrize("fraction", ["0001000", "0006000", "0010000"])
+def test_short_day_with_two_tags_for_each_epoch(fraction):
     day = _day(range(0, 86400, 30))
-    assert rr.short_day(day | {e[:-4] + "1000" for e in day}) is None
+    assert rr.short_day(day | {e[:-7] + fraction for e in day}) is None
+    half = _day(range(0, 43200, 30))
+    assert "1,440 of 2,880 epochs at 30 s" in rr.short_day(half | {e[:-7] + fraction for e in half})
 
 
 def test_ephemeris_dates_ignores_continuation_lines():

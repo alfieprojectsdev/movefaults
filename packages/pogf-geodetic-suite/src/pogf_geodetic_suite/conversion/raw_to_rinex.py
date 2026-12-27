@@ -99,6 +99,8 @@ GPS_EPOCH = dt.date(1980, 1, 6)
 ROLLOVER = dt.timedelta(weeks=1024)
 # A day with less than this share of a full day's epochs gets a note; see the module doc.
 SHORT_DAY = 0.9
+# Time tags no further apart than this are one epoch, when a day's epochs are counted for it.
+SAME_EPOCH_S = 0.01
 # Fewer epochs than this is not a day (5 minutes at 30 s); see the module doc.
 MIN_DAY_EPOCHS = 10
 
@@ -250,8 +252,10 @@ def name_code(path: Path) -> str | None:
 def short_day(epochs: set[str]) -> str | None:
     """A note when a day's epochs (``obs_epochs``) are well under a full day's."""
     times = sorted(int(e[10:12]) * 3600 + int(e[13:15]) * 60 + float(e[16:26]) for e in epochs)
-    # Two files' tags for one epoch can differ by less than a millisecond: no step.
-    steps = Counter(s for a, b in pairwise(times) if (s := round(b - a, 3)) > 0)
+    # Two files' tags for one epoch can differ by a few milliseconds. That is one epoch:
+    # counted twice, half a day would pass for a whole one.
+    times = times[:1] + [b for a, b in pairwise(times) if b - a > SAME_EPOCH_S]
+    steps = Counter(round(b - a, 3) for a, b in pairwise(times))
     if not steps:
         return None
     interval = steps.most_common(1)[0][0]
