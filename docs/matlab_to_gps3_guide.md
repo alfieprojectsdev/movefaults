@@ -51,8 +51,9 @@ version, `--outlier-mode exclude`) is expected; the manifest shows which.
 - **Reference station.** Velocities are relative to the reference you choose.
   Results against S01R and against a Philippine station can't be compared
   directly (work instruction, section 6).
-- **The `offsets` catalogue.** gps3 uses the copy in the repository. The
-  continuous stations' catalogue hasn't been copied yet, so a continuous
-  station may be fitted straight across a real step.
+- **The `offsets` catalogue.** gps3 uses the campaign copy in the
+  repository. The continuous stations' list is there too (`offsets_continuous`),
+  but the console doesn't read it yet, so a continuous station may be fitted
+  straight across a real step.
 - **Reprocessed coordinates.** Campaigns reprocessed on gps3 differ slightly
   from older solutions; the CRD files, not the code, are the cause.

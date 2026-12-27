@@ -61,6 +61,7 @@ from `CLAUDE.md` because both duplicates were removed.
 | Palawan has **PKLY/PNDO/PPPC only, all continuous CORS** — not a seeding gap | — |
 | The repository is **PUBLIC**. `LICENSE` is MIT, holder **PHIVOLCS/DOST** | verified 2026-08-25 |
 | `offsets`: **within-station chronological order is clean** (70 stations, 89 events). The BR14/LUZD corruption is fixed | verified 2026-08-25 |
+| `offsets_continuous` (beside it): the continuous stations' list, 55 stations, 79 records, byte-identical to the team's file of 2026-11-04 (sha256 `63e63edd…`). In order; one exact duplicate, SPAB 2020.0356, kept as received. **The console doesn't read it yet.** `MASM` is in both lists with different dates, so combine them, never pick one | 2026-12-27 |
 | **GEONET partitions by station AGE first, not geography** — ~950 pre-2001 stations (基本網) and everything later (追加網), *each* then split into 5 regional clusters; the backbone is drawn **from** the basic network's clusters | [NAK09], `geo006_network_architecture.md` §1 |
 | **GEONET V4 combines clusters top-down, each layer fixed before the next** — backbone → basic regional → additional regional. V3's pairwise merging gave **non-unique troposphere** at backbone stations | [NAK09] §2 |
 | **GEONET constrains the whole national network through ONE station (Tsukuba-1).** Under V3 its piecewise-linear coordinate model missed the vertical annual variation, producing an apparent annual signal at **every** GEONET station | [KOT09], §4b |
