@@ -87,3 +87,36 @@ def test_catalog_shape_is_what_settled_records(catalog_path):
         f"catalog is now {stations} stations / {events} events, not 70/89. "
         "If that is intended, update this test and the SETTLED.md entry together."
     )
+
+
+# ── the continuous stations' list ────────────────────────────────────────────
+
+CONTINUOUS = CATALOG.with_name("offsets_continuous")
+
+
+def test_continuous_list_has_only_the_known_duplicate():
+    """Kept byte-identical to the team's file, so its one defect is named here.
+
+    SPAB 2020.0356 is on two consecutive lines. `estimate_velocity` collapses
+    equal epochs, so it changes no fit. Anything else is a new defect; if the
+    team removes the repeat, this test should lose the exception.
+    """
+    findings = [(f.line, f.station, f.kind) for f in validate_offsets_catalog(CONTINUOUS)]
+    assert findings == [(68, "SPAB", "duplicate")]
+
+
+def test_continuous_list_shape_is_what_settled_records():
+    """55 stations / 79 records, 2026-12-27. Update SETTLED.md with this."""
+    by_station = load_offsets_catalog(CONTINUOUS)
+    assert (len(by_station), sum(map(len, by_station.values()))) == (55, 79)
+
+
+def test_the_two_lists_overlap_only_at_masm():
+    """A reader of both lists has to combine a shared station's events.
+
+    MASM has a different event in each, so letting one list override the other
+    would drop a real step.
+    """
+    campaign, continuous = load_offsets_catalog(CATALOG), load_offsets_catalog(CONTINUOUS)
+    assert set(campaign) & set(continuous) == {"MASM"}
+    assert {e.date for e in campaign["MASM"]}.isdisjoint(e.date for e in continuous["MASM"])

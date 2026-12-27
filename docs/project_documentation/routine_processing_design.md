@@ -228,7 +228,7 @@ PHPAR 2025 work. The column on the right says which phase it blocks.
 | D10 | **Notification sender and recipients** | waiting on a sender address | A, B, C |
 | D11 | **Outliers in the published fit** (`SETTLED.md` §6) | team decision | publishing |
 | D12 | **The I14/I20 join** (`SETTLED.md` §6) | open | publishing |
-| D13 | **The continuous `offsets` catalog** is not snapshotted (task 5) | not started | stage 3 |
+| D13 | **The continuous `offsets` catalog** (task 5) | in the repository since 2026-12-27 (`offsets_continuous`); the console doesn't read it yet | stage 3 |
 | D14 | **Jumps in the 5.2 dailies.** In the 5.2 team's 2025 F1 solutions, 1,692 station-days sit more than 100 mm from their own ±15-day median, on 280 days from DOY 44 onward, up to about 1.3 m, in groups that move together (PLWN, PPPC, NTUS; and about 20 stations including ISAB, PALM, TCDR). The weeklies mostly hide it. Any series built from those dailies, including a joined one (D12), needs this looked at first | found 2026-11-07, cause unknown | stage 3 |
 | D15 | **Residual-based outlier detection and offset detection** (tasks 6 and 7) | not started | stage 3 candidates |
 
