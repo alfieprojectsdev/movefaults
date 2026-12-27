@@ -1,0 +1,5 @@
+station_code,column,sheet_value,value,why
+INOP,municipality,Inopocan,Inopacan,Misspelled; the site's own name has Inopacan
+NCPC,municipality,Matalam,Kidapawan City,The coordinates are 2.5 km inside Kidapawan and the September 2025 logsheet says Kidapawan
+NCPC,name,"North Cotabato Provincial Capitol, Matalam, North Cotabato","North Cotabato Provincial Capitol, Kidapawan City, North Cotabato",As for its municipality
+RGMH,name,"Rodriguez Municipal Hall, Rodriquez, Rizal","Rodriguez Municipal Hall, Rodriguez, Rizal",Misspelled

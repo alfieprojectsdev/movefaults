@@ -106,7 +106,8 @@ says whether a worker is alive and why the buttons are off.
 `GET /api/station-places` reads `stations.csv` and `other_sites.csv` in `data/network_inventory/` on each
 request, and every page takes the place from there (`frontend/src/places.tsx`). To add a place for a station
 the inventory does not hold, add a row to `other_sites.csv` with who or what it came from. It is shown after
-the next deploy and a reload; no code changes. A code in neither file is shown as "place not recorded". It is
+the next deploy and a reload; no code changes. `scripts/refresh_station_inventory.py` updates `stations.csv`
+from the team's sheet; a site it adds must then leave `other_sites.csv` (a test checks). A code in neither file is shown as "place not recorded". It is
 never worked out from coordinates.
 
 ## Safety

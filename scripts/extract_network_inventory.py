@@ -2,6 +2,9 @@
 """
 Turn the PHIVOLCS site-inventory spreadsheet into two reviewable CSVs.
 
+For stations.csv use refresh_station_inventory.py: this script reads an older layout of
+the sheet by line number, and would drop what has been added since.
+
 Source
 ------
 Google Sheets, "Inventory / Site MetaData" working sheet:
