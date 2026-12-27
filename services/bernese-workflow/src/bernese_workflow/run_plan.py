@@ -752,6 +752,12 @@ def plan_from_env(
     else:
         res_from = "given"
     sources.append(f"results:  {sol_dir}  ({res_from})")
+    if not sol_dir.is_dir():
+        # run_year refuses this, and doesn't make the folder: a wrong year or PCF would
+        # otherwise start a new, empty archive. Said here, before a preflight is queued.
+        problems.append(
+            f"no results folder {sol_dir}: make it if this is the campaign's first run of {year}"
+        )
     sol = sol_dir
     sc = session_char
     # "none" treats no day as solved: a redo plans its day as if it had never

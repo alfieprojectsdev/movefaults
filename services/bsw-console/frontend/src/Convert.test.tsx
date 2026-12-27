@@ -209,6 +209,17 @@ it.each([
   expect(screen.getByText(/Every day is written as BATU/)).toBeTruthy()
 })
 
+it('shows what an ok day passed and its notes together', async () => {
+  const job = conversion({ settings: { operator: 'abc', year: null, sta: 'PHSUP', antenna_from_sta: null } })
+  const note = 'CLYN201503020000A.T02 is named for CLYN, not BATU: check which station it is from'
+  job.day_list = job.day_list.map((d) => (d.status === 'ok' ? { ...d, reasons: [note] } : d))
+  serve({ '/api/conversions/J1': job })
+  render(<ConvertJob job="J1" />)
+  await settle()
+  expect(screen.getAllByText(note)).toHaveLength(2)
+  expect(screen.getAllByText(/^Date confirmed; receiver and antenna match PHSUP\.STA$/)).toHaveLength(2)
+})
+
 it('says so when the page can no longer be refreshed', async () => {
   const answers: Record<string, unknown> = { '/api/conversions/J1': conversion() }
   serve(answers)

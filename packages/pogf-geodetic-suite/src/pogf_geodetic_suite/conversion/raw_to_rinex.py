@@ -57,6 +57,18 @@ TWO MORE CHECKS ON EACH WRITTEN DAY
   antenna instead, for a receiver whose configured antenna is known wrong; the
   raw file's value is kept in the day's record.
 
+TWO NOTES THAT HOLD NOTHING
+
+A written day carries a note, for the person who decides on it, when
+
+- a raw file's name starts with another station's code (``CLYN201503020000A.T02``
+  given as CMGN). The observations carry no code, and some files are named for a
+  site's old code, so this is a question and not an error. A name that starts
+  with a receiver's serial number says nothing about the station.
+- the day has less than ``SHORT_DAY`` of the epochs its own sampling interval
+  gives a full day. A raw file cut short in a copy unpacks without an error, and
+  the epoch count alone doesn't say that the rest of the day is missing.
+
 A day is HELD, not written, when the evidence conflicts or a step fails. Each
 day, written or held, gets one line in ``conversions.jsonl`` in the output
 folder, with the raw files' sha256, the commands and the reasons.
@@ -78,12 +90,15 @@ import subprocess
 import sys
 from collections import Counter
 from dataclasses import asdict, dataclass, field
+from itertools import pairwise
 from pathlib import Path
 
 from pogf_geodetic_suite.conversion import rinex3
 
 GPS_EPOCH = dt.date(1980, 1, 6)
 ROLLOVER = dt.timedelta(weeks=1024)
+# A day with less than this share of a full day's epochs gets a note; see the module doc.
+SHORT_DAY = 0.9
 # Fewer epochs than this is not a day (5 minutes at 30 s); see the module doc.
 MIN_DAY_EPOCHS = 10
 
@@ -118,6 +133,9 @@ _NAME_TRIMBLE_SHORT = re.compile(r"^\d{4}(\d{3})\d\.(t0\d|dat|tgd)$", re.IGNOREC
 _NAME_TRIMBLE_LONG = re.compile(
     r"^[A-Za-z0-9]{4}_*(\d{4})(\d\d)(\d\d)\d{4}[A-Za-z]?\.(t0\d|dat|tgd)$", re.IGNORECASE
 )
+
+# The code a dated raw file's name starts with: four characters, a letter among them.
+_NAME_CODE = re.compile(r"^(?=\d*[A-Za-z])([A-Za-z0-9]{4})_*\d{3}")
 
 # RINEX 2 observation epoch line, event flag 0 (OK) or 1 (power failure).
 _OBS_EPOCH = re.compile(r"^ (\d\d) ([ \d]\d) ([ \d]\d) ([ \d]\d) ([ \d]\d) ([ \d]\d\.\d{7})  [01]")
@@ -219,6 +237,33 @@ def name_date(path: Path) -> NameDate | None:
         if m and 1 <= int(m[1]) <= 366:
             return NameDate(doy=int(m[1]))
     return None
+
+
+def name_code(path: Path) -> str | None:
+    """The station code a dated raw file's name starts with, or None: no date in the
+    name, or a receiver's serial number in the code's place."""
+    m = _NAME_CODE.match(path.name) if name_date(path) else None
+    return m[1].upper() if m else None
+
+
+def short_day(epochs: set[str]) -> str | None:
+    """A note when a day's epochs (``obs_epochs``) are well under a full day's."""
+    times = sorted(int(e[10:12]) * 3600 + int(e[13:15]) * 60 + float(e[16:26]) for e in epochs)
+    steps = Counter(round(b - a, 3) for a, b in pairwise(times))
+    if not steps:
+        return None
+    interval = steps.most_common(1)[0][0]
+    full = round(86400 / interval)
+    if len(times) >= SHORT_DAY * full:
+        return None
+
+    def clock(t: float) -> str:
+        return f"{int(t) // 3600:02d}:{int(t) % 3600 // 60:02d}"
+
+    return (
+        f"part of a day: {len(times):,} of {full:,} epochs at {interval:g} s, "
+        f"from {clock(times[0])} to {clock(times[-1])} GPS time"
+    )
 
 
 def _two_digit_year(yy: int) -> int:
@@ -1003,6 +1048,13 @@ def convert(
         ] + equipment_notes
         if any(not r.ephemeris_dates for r in holders):
             notes.append("no ephemerides in a raw file: dated by teqc and the file name only")
+        notes += [
+            f"{r.path.name} is named for {code}, not {station}: check which station it is from"
+            for r in holders
+            if (code := name_code(r.path)) and code != station
+        ]
+        if short := short_day(set().union(*(r.days[day] for r in holders))):
+            notes.append(short)
         status = "corrected" if any(r.corrected_from is not None for r in holders) else "ok"
         result(day, holders, status, epochs, dest, notes + rx3_notes, cmd, rx3_cmd)
 

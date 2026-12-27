@@ -59,8 +59,8 @@ function Days({ job, sta, days, picked, toggle }: { job: string; sta: string | n
               <td><DayState d={d} /></td>
               <td className="num">{n(d.epochs)}</td>
               <td>
-                {/* rinex-convert never checks the station code: it writes the one it is given. */}
-                {d.status === 'ok' && !d.reasons.length && `Date confirmed; ${sta ? `receiver and antenna match ${sta}.STA` : 'receiver and antenna not checked'}`}
+                {/* An ok day can carry notes: they are shown under the checks it passed. */}
+                {d.status === 'ok' && <div>{d.reasons.some((r) => r.startsWith('no ephemerides')) ? '' : 'Date confirmed; '}{sta ? `receiver and antenna match ${sta}.STA` : 'receiver and antenna not checked'}</div>}
                 {d.status === 'corrected' && <div>Date corrected</div>}
                 {d.reasons.map((r) => <div key={r}>{r}</div>)}
               </td>
@@ -122,7 +122,7 @@ function Decide({ c, reload }: { c: Conversion; reload: () => void }) {
           <span><When ts={a.at} />: {a.by}’s {a.kind === 'convert-accept' ? 'accept' : 'reject'} was not carried out in full. {a.detail}</span>
         </div>
       ))}
-      <span className="muted" style={{ fontSize: 13 }}>Every day is written as {c.station}, the code given with the files. Nothing checks that they are from that station.</span>
+      <span className="muted" style={{ fontSize: 13 }}>Every day is written as {c.station}, the code given with the files. A day is marked if a raw file is named for another station; nothing else checks where they are from.</span>
       <Days job={c.id} sta={c.settings.sta} days={days} picked={picked} toggle={toggle} />
       {open.size > 0 && (
         <form className="f" onSubmit={(e) => e.preventDefault()}>
