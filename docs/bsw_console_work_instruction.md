@@ -1,7 +1,10 @@
 # Work instruction (draft): processing GPS data with the BSW 5.4 console
 
-**Draft, 23 December 2026. Not yet reviewed by the processing team.** Checked
-against `main` after pull request 423, which is what gps3 has run since that day.
+**Draft, 27 December 2026. Not yet reviewed by the processing team.** The main
+path was tried on 27 December 2026 in a separate test copy of the console: raw files to
+accepted days, a plan to solved days, one station's velocity, and a fault fit. **Stop**,
+**Redo**, reservations, outlier decisions and the zips for the file server were not
+part of that test.
 
 This is a companion to the October 2025 work instruction for BSW 5.2
 (`docs/bern52/Work_Instruction_ao20251030.docx`, called "the 5.2 work
@@ -89,16 +92,19 @@ happened most recently.
 ## 4. Data conversion (5.2 §4)
 
 **For continuous stations, use the Convert page.** It replaces converting by hand on
-your PC. It has been running on gps3 since 23 December 2026 and has not yet been tried
-with a real raw file, so compare its first days with your own conversion before
-accepting them.
+your PC. It was tested on 27 December 2026 with real Trimble files from 19
+stations (2014 to 2017, and 2021): every converted day has the same observations as the team's own RINEX. Leica
+files were tested earlier, on fewer days. The page compares each day with the team's file, if
+there is one, so look at that column before accepting.
 
 1. Open **Convert** and choose the station's raw files, as they came from the receiver.
    One station at a time, at most 200 MB, which is about four months of 15-second data.
+   Hourly files are joined into one day: choose all of a day's files together.
 2. Give the station code and your initials, and choose the station file (`.STA`) to
    check the receiver and antenna against. Check the code against the place that appears
-   beside it: every day is written under that code, and nothing checks that the files are
-   from that station.
+   beside it: every day is written under that code. If a file's name starts with another
+   station's code, the day is marked. A name that starts with the receiver's serial number
+   can't be checked, so make sure of those yourself.
 3. Press **Send and convert**, and keep the page open until it says the files are stored
    on gps3: closing it before then stops the sending, and nothing is kept. After that you
    can close it. A few days convert in seconds; a few months take minutes.
@@ -106,7 +112,10 @@ accepting them.
    ![Convert page: the form for one station's raw files, a list with one conversion waiting for a decision and one decided, and two accepted days to upload to the file server.](images/bsw_console/convert.png)
 
 4. Open the conversion from the list. Each day shows its number of epochs, what was
-   checked, and how it compares with the team's file for that day. Click the file name
+   checked, and how it compares with the team's file for that day. Read the notes under
+   **Checks**. "Part of a day" means epochs are missing: a file may be missing or cut
+   short in the copy, or the receiver was off. "Is named for" another station means the
+   code may be wrong. Click the file name
    to download the RINEX and look at it.
 5. Tick the days you want and press **Accept**. To turn days down, give a reason and
    press **Reject**. A decision can't be changed.
@@ -233,7 +242,8 @@ This replaces 5.6.1.1 to 5.6.1.7.
      count. This is reported, not compared: a tick means the value was found,
      not that it is large enough.
 
-   Fix or report anything it marks.
+   Fix or report anything it marks. "No results folder" means the campaign has never been
+   run for that year: ask the maintainer to make the folder.
 
    ![Plan page: days and PCF on the left. On the right, the checks: 5 of 6 days will run with one short of reference stations, MAXPAR, WAITs and products, and Start off until a preflight finishes.](images/bsw_console/plan.png)
 
@@ -242,6 +252,10 @@ This replaces 5.6.1.1 to 5.6.1.7.
    - **Queue preflight** for the days. Start opens only after a preflight for
      exactly those days has finished OK in the last 7 days;
    - **Start**. The run worker on gps3 starts the run when the BPE lock is free.
+
+   The preflight solves the busiest day for real, in about five minutes, and keeps the
+   result. So for a single day the preflight is the whole run, and there is nothing left
+   to start.
 
    The console only runs the campaign's daily PCF whole. It refuses a plan that
    skips steps, changes RNXGRA or names another PCF. For those, or if you are not
@@ -449,6 +463,9 @@ MATLAB, outside the work instruction.
    | The slip rate but not the locking depth | Holds the depth at the value given, and fits the rate. Needs at least 6 |
    | Neither | Nothing: **Run the fit** stays off |
 
+   Expect "neither" often. It means too few stations lie near this part of the fault, or all
+   on one side of it. Changing the settings until a fit runs doesn't add information.
+
    ![Model page: the form for a made-up fault, twelve stations plotted by distance from the fault, and a line saying the slip rate and locking depth could both be resolved.](images/bsw_console/model.png)
 
 6. If you are an operator, press **Run the fit**. The run opens on its own page and stays in
@@ -503,7 +520,7 @@ What they list as still open, in short:
 
 | Task | Open |
 |---|---|
-| §4 Raw data to RINEX | The Convert page covers continuous stations (section 4). Open: a trial with a real raw file sent from the page, and campaign stations, which wait on the field-ops logsheet app for antenna type and height |
+| §4 Raw data to RINEX | The Convert page covers continuous stations (section 4), and was tried with real raw files on 27 December 2026. Open: campaign stations, which wait on the field-ops logsheet app for antenna type and height |
 | §5 Bernese processing | Largely automated: production runs through the processing service since 4 November 2026. Open: explaining why the reprocessed PHREF 2025 coordinates differ from the ones they replaced (median 0.02 mm, maximum 40.5 mm a day), and whether any velocity moved. No solution is written to the database yet |
 | §6 Time series | The velocity computation is ported and checked against the MATLAB output. Open: outlier detection on residuals from the fit instead of raw values; detecting offsets that are not in the catalogue yet, which needs a different statistic from IQR; one place to keep processed data and plots; a before-and-after view at each offset; a copy of the continuous stations' offsets catalogue. Production plotting still runs `RUNX_v2.py` |
 

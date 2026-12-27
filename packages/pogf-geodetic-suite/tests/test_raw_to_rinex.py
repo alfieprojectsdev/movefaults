@@ -96,6 +96,48 @@ def test_obs_epochs_counts_distinct_flag_0_and_1_only():
     assert len(epochs) == 2
 
 
+@pytest.mark.parametrize(
+    "name, code",
+    [
+        ("CLYN201503020000A.T02", "CLYN"),
+        ("MAR2______202406020000A.T02", "MAR2"),
+        ("clyn055a.m00", "CLYN"),
+        ("22841992.T02", None),  # a receiver's serial number
+        ("5049K72284201107180000A.T02", None),
+        ("2284201107180000A.T02", None),  # the serial's last four digits
+        ("2284055a.m00", None),
+        ("notes.T02", None),
+    ],
+)
+def test_name_code(name, code):
+    assert rr.name_code(Path(name)) == code
+
+
+def _day(seconds):
+    return {f" 21  2 24 {s // 3600:2d} {s % 3600 // 60:2d} {s % 60:2d}.0000000" for s in seconds}
+
+
+def test_short_day_is_measured_at_the_days_own_interval():
+    assert rr.short_day(_day(range(0, 86400, 30))) is None
+    assert rr.short_day(_day(range(0, 86400, 15))) is None
+    assert rr.short_day(_day(range(0, 86400, 30)[:2788])) is None  # a few minutes missing
+    assert rr.short_day(_day(range(3600, 18030, 30))) == (
+        "part of a day: 481 of 2,880 epochs at 30 s, from 01:00 to 05:00 GPS time"
+    )
+    # hourly files with one missing are not mistaken for another interval
+    gap = _day(s for s in range(0, 86400, 30) if not 3600 <= s < 18000)
+    assert "2,400 of 2,880 epochs at 30 s" in rr.short_day(gap)
+    assert rr.short_day(_day([0])) is None
+
+
+@pytest.mark.parametrize("fraction", ["0001000", "0006000", "0010000"])
+def test_short_day_with_two_tags_for_each_epoch(fraction):
+    day = _day(range(0, 86400, 30))
+    assert rr.short_day(day | {e[:-7] + fraction for e in day}) is None
+    half = _day(range(0, 43200, 30))
+    assert "1,440 of 2,880 epochs at 30 s" in rr.short_day(half | {e[:-7] + fraction for e in half})
+
+
 def test_ephemeris_dates_ignores_continuation_lines():
     assert rr.ephemeris_dates(NAV) == Counter(
         {D(2011, 7, 18): 1, D(2011, 7, 19): 1, D(1996, 1, 1): 1}

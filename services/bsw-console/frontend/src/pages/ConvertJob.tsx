@@ -24,6 +24,16 @@ export function teamText(d: ConversionDay): string {
     .join(' ')
 }
 
+/** What an ok day passed. Its notes (raw_to_rinex.py) say where a check was not made or was overruled. */
+function passedText(d: ConversionDay, sta: string | null): string {
+  const noted = (start: string) => d.reasons.some((r) => r.startsWith(start))
+  const date = noted('no ephemerides') ? '' : 'Date confirmed; '
+  if (!sta) return `${date}receiver and antenna not checked`
+  // The STA file's antenna was written over a different one in the raw file.
+  if (noted('antenna written from the STA file')) return `${date}receiver matches ${sta}.STA`
+  return `${date}receiver and antenna match ${sta}.STA`
+}
+
 function DayState({ d }: { d: ConversionDay }) {
   if (d.decision) {
     return (
@@ -59,8 +69,8 @@ function Days({ job, sta, days, picked, toggle }: { job: string; sta: string | n
               <td><DayState d={d} /></td>
               <td className="num">{n(d.epochs)}</td>
               <td>
-                {/* rinex-convert never checks the station code: it writes the one it is given. */}
-                {d.status === 'ok' && !d.reasons.length && `Date confirmed; ${sta ? `receiver and antenna match ${sta}.STA` : 'receiver and antenna not checked'}`}
+                {/* An ok day can carry notes: they are shown under the checks it passed. */}
+                {d.status === 'ok' && <div>{passedText(d, sta)}</div>}
                 {d.status === 'corrected' && <div>Date corrected</div>}
                 {d.reasons.map((r) => <div key={r}>{r}</div>)}
               </td>
@@ -122,7 +132,7 @@ function Decide({ c, reload }: { c: Conversion; reload: () => void }) {
           <span><When ts={a.at} />: {a.by}’s {a.kind === 'convert-accept' ? 'accept' : 'reject'} was not carried out in full. {a.detail}</span>
         </div>
       ))}
-      <span className="muted" style={{ fontSize: 13 }}>Every day is written as {c.station}, the code given with the files. Nothing checks that they are from that station.</span>
+      <span className="muted" style={{ fontSize: 13 }}>Every day is written as {c.station}, the code given with the files. A day is marked if a raw file is named for another station; nothing else checks where they are from.</span>
       <Days job={c.id} sta={c.settings.sta} days={days} picked={picked} toggle={toggle} />
       {open.size > 0 && (
         <form className="f" onSubmit={(e) => e.preventDefault()}>

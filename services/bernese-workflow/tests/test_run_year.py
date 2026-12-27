@@ -521,6 +521,11 @@ def test_the_results_dir_comes_from_the_pcfs_v_result(cli_env, monkeypatch, caps
     pcf = cli_env / "U" / "PCF" / "PHREF_DLY.PCF"
     pcf.write_text(pcf.read_text().replace("${S}/PHREF/$Y+0", "${S}/RNX2SNX/$Y+0"))
     seen = _capture_run_year(monkeypatch)
+    # A year with no results folder is said in the plan, not found out by the preflight.
+    assert ry.main(ARGS) == 2
+    assert seen == {}
+    assert "no results folder" in capsys.readouterr().out
+    (cli_env / "S" / "RNX2SNX" / "2025" / "SOL").mkdir(parents=True)
     assert ry.main(ARGS) == 0
     assert seen["sol_dir"] == cli_env / "S" / "RNX2SNX" / "2025" / "SOL"
     assert "from V_RESULT" in capsys.readouterr().out

@@ -14,8 +14,9 @@ Record results outside this repository: they name real stations and people.
 - [ ] The person has a login and is on the operator list.
 - [ ] One raw file of a continuous station whose RINEX for that day the team already has,
       so the two can be compared.
-- [ ] One or two days of one campaign that have never been solved and have RINEX for enough
-      reference stations. Don't use **Redo** for this: it moves existing results aside.
+- [ ] Two or three days in a row of one campaign that have never been solved and have RINEX for
+      enough reference stations. One day is too few: the preflight solves it, and **Start** then
+      has nothing to run. Don't use **Redo** for this: it moves existing results aside.
 - [ ] A fault segment, and the point where the profile crosses it, with the map it was read
       from. For this test the point may be approximate.
 - [ ] Nobody else has reserved gps3 or is running on it (top of **Runs**).
