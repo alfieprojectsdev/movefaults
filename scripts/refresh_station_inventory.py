@@ -19,6 +19,8 @@ Rules
 - station_corrections.csv holds the cells where the sheet is known to be wrong, with
   the reason. A correction names the sheet's value it replaces. Once the sheet says
   something else, the run stops: the sheet was edited, so someone decides again.
+- A name built from the address, for a site with no long name, only fills a blank. It
+  never replaces a name we hold.
 - Rows that didn't come from the sheet (NAMRIA's Palawan sites) stay as they are.
 - Vague dates ("2013 (?)") are left out of the date columns, never rounded to a day.
 """
@@ -107,11 +109,15 @@ def read_tab(book: Path, tab: str) -> list[list[str]]:
             for ch in re.match("[A-Z]+", c.get("r", "A")).group():
                 col = col * 26 + ord(ch) - 64
             v = c.find(f"{M}v")
-            if v is None:
+            if c.get("t") == "e":
+                text = ""  # a formula that failed (#N/A, #REF!) says nothing about the site
+            elif v is None:
                 text = "".join(t.text or "" for t in c.iter(f"{M}t"))
             else:
                 text = shared[int(v.text)] if c.get("t") == "s" else v.text or ""
-                if int(c.get("s", "0")) in months and (d := as_date(text)):
+                # A date typed as text is shown as typed, whatever the cell's format.
+                typed = c.get("t") in ("s", "str")
+                if not typed and int(c.get("s", "0")) in months and (d := as_date(text)):
                     text = f"{d:%B %Y}"
             cells += [""] * (col - len(cells))
             cells[col - 1] = text.strip()
@@ -129,7 +135,7 @@ def table(rows: list[list[str]], needs: set[str], tab: str) -> list[Row]:
 def as_date(raw: str) -> date | None:
     """An Excel day number, 09/28/2017 or Sep 28, 2017; None for anything vaguer."""
     # Four digits are a year someone typed, not a day number.
-    if re.fullmatch(r"\d{5}(\.0+)?", raw):
+    if re.fullmatch(r"\d{5}(\.\d+)?", raw):  # the fraction is a time of day
         return date(1899, 12, 30) + timedelta(days=int(float(raw)))
     for form in ("%m/%d/%Y", "%b %d, %Y", "%B %d, %Y"):
         try:
@@ -145,7 +151,7 @@ def _coordinate(raw: str) -> str:
 
 def _period(raw: str) -> str:
     raw = re.sub(r"\.0+$", "", raw)
-    d = as_date(raw) if re.fullmatch(r"\d{5}", raw) else None
+    d = as_date(raw) if re.fullmatch(r"\d{5}(\.\d+)?", raw) else None
     return f"{d:%B} {d.day}, {d.year}" if d else raw
 
 
@@ -167,13 +173,16 @@ def from_sheet(info: list[Row], names: list[Row]) -> dict[str, Row]:
             continue
         if code in out:
             raise SystemExit(f"{code} is in Site_Info twice as a continuous site")
-        row = {col: "" if r[head] == "-" else r[head] for col, head in COLUMNS.items()}
+        r = {k: "" if v == "-" else v for k, v in r.items()}
+        row = {col: r[head] for col, head in COLUMNS.items()}
         for col in DATES:
             d = as_date(row[col])
             row[col] = d.isoformat() if d else ""
-        row["latitude"], row["longitude"] = _coordinate(r["latitude"]), _coordinate(r["longitude"])
+        # Both or neither: half a position, merged with the half we hold, is a place no one gave.
+        lat, lon = _coordinate(r["latitude"]), _coordinate(r["longitude"])
+        row["latitude"], row["longitude"] = (lat, lon) if lat and lon else ("", "")
         row["status"] = row["status"].lower().replace(" ", "_")
-        n = long_names.get(code, {})
+        n = {k: "" if v == "-" else v for k, v in long_names.get(code, {}).items()}
         row["name"] = n.get("LOCATION") or _name(
             r["address_line_1"], r["city_municipality"], r["province"]
         )
@@ -184,6 +193,8 @@ def from_sheet(info: list[Row], names: list[Row]) -> dict[str, Row]:
             "agency": "PHIVOLCS",
             "source": SHEET_SOURCE,
         }
+        if not n.get("LOCATION"):
+            out[code]["name_built"] = "yes"  # not a column: merge() reads it
     return out
 
 
@@ -199,6 +210,8 @@ def correct(sheet: dict[str, Row], corrections: list[Row]) -> None:
                 "Decide again, then update or remove the line in station_corrections.csv"
             )
         sheet[code][col] = c["value"]
+        if col == "name":
+            sheet[code].pop("name_built", None)
 
 
 def merge(ours: list[Row], sheet: dict[str, Row]) -> tuple[list[Row], list[str], list[str]]:
@@ -223,6 +236,8 @@ def merge(ours: list[Row], sheet: dict[str, Row]) -> tuple[list[Row], list[str],
             if not new[f]:
                 if old[f]:
                     kept.append(f"{code} {f}: {old[f]}")
+            elif f == "name" and old[f] and new[f] != old[f] and "name_built" in new:
+                kept.append(f"{code} name: {old[f]} (the sheet's address gives {new[f]})")
             elif new[f] != old[f]:
                 changes.append(f"{code} {f}: {old[f] or '(blank)'} -> {new[f]}")
                 row[f] = new[f]

@@ -46,6 +46,8 @@ def _sheet(path, info, names):
         ref = f"{chr(65 + c)}{r}"
         if v == "":
             return ""
+        if v == "#N/A":
+            return f'<c r="{ref}" t="e"><v>{v}</v></c>'
         if isinstance(v, tuple):
             return f'<c r="{ref}" s="{v[1]}"><v>{v[0]}</v></c>'
         if not isinstance(v, str):
@@ -165,6 +167,45 @@ def test_dates_keep_the_precision_someone_typed(tmp_path):
     assert [out[c]["period_constructed_raw"] for c in ("AAAA", "BBBB", "CCCC")] == [
         "November 2013", "2017", "September 22, 2017",
     ]  # fmt: skip
+
+
+def test_a_date_typed_as_text_or_with_a_time_keeps_its_day(tmp_path, monkeypatch):
+    out = _run(
+        tmp_path,
+        info=[_site("AAAA", last_visit=43000.75)],
+        names=[["AAAA", "", 43000.5]],
+        rows=[_held("BBBB")],
+    )
+    assert out["AAAA"]["last_visit"] == "2017-09-22"
+    assert out["AAAA"]["period_constructed_raw"] == "September 22, 2017"
+    # Every cell, text included, in the month-and-year style.
+    monkeypatch.setattr(rsi, "_month_styles", lambda z: {0})
+    out = _run(tmp_path, [_site("AAAA", last_visit="Sep 28, 2017")], rows=[_held("BBBB")])
+    assert out["AAAA"]["last_visit"] == "2017-09-28"
+
+
+def test_a_built_name_a_dash_or_half_a_position_replaces_nothing(tmp_path, capsys):
+    held = {"latitude": "1.0000000", "longitude": "2.0000000", "name": "Long name"}
+    out = _run(
+        tmp_path,
+        info=[
+            _site("AAAA", address_line_1="School", latitude=12.5, longitude="121.25 E"),
+            _site("BBBB", address_line_1="-", city_municipality="Town"),
+            _site("CCCC", address_line_1="Hall", city_municipality="-", province="Prov"),
+        ],
+        names=[["BBBB", "-", "-"]],
+        rows=[_held("AAAA", **held), _held("BBBB", name="Held", period_constructed_raw="2017")],
+    )
+    assert {k: out["AAAA"][k] for k in held} == held
+    assert (out["BBBB"]["name"], out["BBBB"]["period_constructed_raw"]) == ("Held", "2017")
+    assert out["CCCC"]["name"] == "Hall, Prov"
+    assert "AAAA name: Long name (the sheet's address gives School)" in capsys.readouterr().out
+
+
+def test_a_failed_formula_replaces_nothing(tmp_path, capsys):
+    out = _run(tmp_path, [_site("AAAA", region="#N/A")], rows=[_held("AAAA", region="Kept")])
+    assert out["AAAA"]["region"] == "Kept"
+    assert "AAAA region: Kept" in capsys.readouterr().out
 
 
 def test_a_correction_replaces_the_sheets_known_error(tmp_path):
