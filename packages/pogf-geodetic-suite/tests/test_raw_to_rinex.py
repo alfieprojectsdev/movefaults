@@ -104,6 +104,8 @@ def test_obs_epochs_counts_distinct_flag_0_and_1_only():
         ("clyn055a.m00", "CLYN"),
         ("22841992.T02", None),  # a receiver's serial number
         ("5049K72284201107180000A.T02", None),
+        ("2284201107180000A.T02", None),  # the serial's last four digits
+        ("2284055a.m00", None),
         ("notes.T02", None),
     ],
 )
@@ -126,6 +128,11 @@ def test_short_day_is_measured_at_the_days_own_interval():
     gap = _day(s for s in range(0, 86400, 30) if not 3600 <= s < 18000)
     assert "2,400 of 2,880 epochs at 30 s" in rr.short_day(gap)
     assert rr.short_day(_day([0])) is None
+
+
+def test_short_day_with_two_tags_for_each_epoch():
+    day = _day(range(0, 86400, 30))
+    assert rr.short_day(day | {e[:-4] + "1000" for e in day}) is None
 
 
 def test_ephemeris_dates_ignores_continuation_lines():

@@ -24,6 +24,16 @@ export function teamText(d: ConversionDay): string {
     .join(' ')
 }
 
+/** What an ok day passed. Its notes (raw_to_rinex.py) say where a check was not made or was overruled. */
+function passedText(d: ConversionDay, sta: string | null): string {
+  const noted = (start: string) => d.reasons.some((r) => r.startsWith(start))
+  const date = noted('no ephemerides') ? '' : 'Date confirmed; '
+  if (!sta) return `${date}receiver and antenna not checked`
+  // The STA file's antenna was written over a different one in the raw file.
+  if (noted('antenna written from the STA file')) return `${date}receiver matches ${sta}.STA`
+  return `${date}receiver and antenna match ${sta}.STA`
+}
+
 function DayState({ d }: { d: ConversionDay }) {
   if (d.decision) {
     return (
@@ -60,7 +70,7 @@ function Days({ job, sta, days, picked, toggle }: { job: string; sta: string | n
               <td className="num">{n(d.epochs)}</td>
               <td>
                 {/* An ok day can carry notes: they are shown under the checks it passed. */}
-                {d.status === 'ok' && <div>{d.reasons.some((r) => r.startsWith('no ephemerides')) ? '' : 'Date confirmed; '}{sta ? `receiver and antenna match ${sta}.STA` : 'receiver and antenna not checked'}</div>}
+                {d.status === 'ok' && <div>{passedText(d, sta)}</div>}
                 {d.status === 'corrected' && <div>Date corrected</div>}
                 {d.reasons.map((r) => <div key={r}>{r}</div>)}
               </td>

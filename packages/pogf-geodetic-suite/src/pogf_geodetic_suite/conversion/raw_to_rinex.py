@@ -134,8 +134,9 @@ _NAME_TRIMBLE_LONG = re.compile(
     r"^[A-Za-z0-9]{4}_*(\d{4})(\d\d)(\d\d)\d{4}[A-Za-z]?\.(t0\d|dat|tgd)$", re.IGNORECASE
 )
 
-# The code a dated raw file's name starts with: four characters, a letter among them.
-_NAME_CODE = re.compile(r"^(?=\d*[A-Za-z])([A-Za-z0-9]{4})_*\d{3}")
+# The code a dated raw file's name starts with: four characters, a letter among those
+# four (a session letter after a serial number and a date doesn't count).
+_NAME_CODE = re.compile(r"^(?=\d{0,3}[A-Za-z])([A-Za-z0-9]{4})_*\d{3}")
 
 # RINEX 2 observation epoch line, event flag 0 (OK) or 1 (power failure).
 _OBS_EPOCH = re.compile(r"^ (\d\d) ([ \d]\d) ([ \d]\d) ([ \d]\d) ([ \d]\d) ([ \d]\d\.\d{7})  [01]")
@@ -249,7 +250,8 @@ def name_code(path: Path) -> str | None:
 def short_day(epochs: set[str]) -> str | None:
     """A note when a day's epochs (``obs_epochs``) are well under a full day's."""
     times = sorted(int(e[10:12]) * 3600 + int(e[13:15]) * 60 + float(e[16:26]) for e in epochs)
-    steps = Counter(round(b - a, 3) for a, b in pairwise(times))
+    # Two files' tags for one epoch can differ by less than a millisecond: no step.
+    steps = Counter(s for a, b in pairwise(times) if (s := round(b - a, 3)) > 0)
     if not steps:
         return None
     interval = steps.most_common(1)[0][0]
