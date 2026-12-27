@@ -2,6 +2,10 @@
 """
 Turn the PHIVOLCS site-inventory spreadsheet into two reviewable CSVs.
 
+For stations.csv use refresh_station_inventory.py: this script reads an older layout of
+the sheet by line number, and would drop what has been added since. So it leaves an
+existing stations.csv alone and writes only equipment.csv.
+
 Source
 ------
 Google Sheets, "Inventory / Site MetaData" working sheet:
@@ -288,10 +292,13 @@ def main() -> None:
 
     rows.sort(key=lambda r: r["station_code"])
 
-    with (OUT_DIR / "stations.csv").open("w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=list(rows[0]))
-        w.writeheader()
-        w.writerows(rows)
+    stations_csv = OUT_DIR / "stations.csv"
+    write_stations = not stations_csv.exists()
+    if write_stations:
+        with stations_csv.open("w", newline="", encoding="utf-8") as fh:
+            w = csv.DictWriter(fh, fieldnames=list(rows[0]))
+            w.writeheader()
+            w.writerows(rows)
 
     # ── equipment.csv ───────────────────────────────────────────────────────
     eq_rows = []
@@ -324,7 +331,10 @@ def main() -> None:
         w.writerows(eq_rows)
 
     with_coords = sum(1 for r in rows if r["latitude"] and r["longitude"])
-    print(f"stations.csv  {len(rows):3d} rows ({with_coords} with coordinates)")
+    if write_stations:
+        print(f"stations.csv  {len(rows):3d} rows ({with_coords} with coordinates)")
+    else:
+        print("stations.csv  left as it is; refresh_station_inventory.py updates it")
     print(f"equipment.csv {len(eq_rows):3d} rows")
 
 
